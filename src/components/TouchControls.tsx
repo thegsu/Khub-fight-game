@@ -9,9 +9,6 @@ interface Props {
   onSuper: () => void;
 }
 
-const JOY_TRAVEL_RATIO = 0.33;
-const JOY_DEADZONE = 0.3;
-
 type ActionButtonProps = {
   label: string;
   onPress: () => void;
@@ -98,71 +95,77 @@ function ActionButton({
   );
 }
 
-export function TouchControls({ hud, onVirtualKey, onDash, onSuper }: Props) {
-  const baseRef = useRef<HTMLDivElement | null>(null);
-  const joyKeysRef = useRef<Set<string>>(new Set());
-  const joyPointerRef = useRef<number | null>(null);
-  const [knob, setKnob] = useState({ x: 0, y: 0 });
-  const [stickActive, setStickActive] = useState(false);
+type DirectionButtonProps = {
+  label: string;
+  arrow: string;
+  code: string;
+  accent: string;
+  onVirtualKey: (code: string, pressed: boolean) => void;
+};
 
+function DirectionButton({ label, arrow, code, accent, onVirtualKey }: DirectionButtonProps) {
+  const [active, setActive] = useState(false);
+  const pressedRef = useRef(false);
+  const onVirtualKeyRef = useRef(onVirtualKey);
+  onVirtualKeyRef.current = onVirtualKey;
+
+  const release = useCallback(() => {
+    if (!pressedRef.current) return;
+    pressedRef.current = false;
+    setActive(false);
+    onVirtualKeyRef.current(code, false);
+  }, [code]);
+
+  useEffect(() => release, [release]);
+
+  return (
+    <button
+      type="button"
+      aria-label={`Move ${label.toLowerCase()}`}
+      title={`Move ${label.toLowerCase()}`}
+      data-active={active ? 'true' : 'false'}
+      onContextMenu={(e) => e.preventDefault()}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (pressedRef.current) return;
+        pressedRef.current = true;
+        setActive(true);
+        try {
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+        } catch {
+          // Synthetic / unsupported pointer ids can't be captured.
+        }
+        onVirtualKey(code, true);
+      }}
+      onPointerUp={(e) => {
+        e.preventDefault();
+        release();
+      }}
+      onPointerCancel={() => release()}
+      onLostPointerCapture={() => release()}
+      className={`touch-action-none flex h-11 w-11 select-none items-center justify-center rounded-xl border backdrop-blur-[3px] transition-[transform,background-color,border-color] duration-75 ${
+        active
+          ? 'scale-95 bg-white/25 text-white border-white/90'
+          : 'bg-[#06100f]/35 text-white/90 border-white/40 hover:bg-[#06100f]/55'
+      }`}
+      style={{
+        borderColor: active ? '#ffffff' : `${accent}88`,
+        boxShadow: active ? `0 0 14px ${accent}66` : `inset 0 0 12px ${accent}18`,
+      }}
+    >
+      <span aria-hidden="true" className="text-2xl font-semibold leading-none">
+        {arrow}
+      </span>
+    </button>
+  );
+}
+
+export function TouchControls({ hud, onVirtualKey, onDash, onSuper }: Props) {
   const char = CHARACTERS[hud.selectedCharacter];
   const superReady = hud.superReady;
 
-  const applyJoystickKeys = useCallback(
-    (next: Set<string>) => {
-      const prev = joyKeysRef.current;
-      prev.forEach((code) => {
-        if (!next.has(code)) onVirtualKey(code, false);
-      });
-      next.forEach((code) => {
-        if (!prev.has(code)) onVirtualKey(code, true);
-      });
-      joyKeysRef.current = next;
-    },
-    [onVirtualKey]
-  );
-
-  const resetJoystick = useCallback(() => {
-    joyPointerRef.current = null;
-    setStickActive(false);
-    setKnob({ x: 0, y: 0 });
-    applyJoystickKeys(new Set());
-  }, [applyJoystickKeys]);
-
-  const moveJoystick = useCallback(
-    (clientX: number, clientY: number) => {
-      const base = baseRef.current;
-      if (!base) return;
-
-      const rect = base.getBoundingClientRect();
-      const cx = rect.left + rect.width / 2;
-      const cy = rect.top + rect.height / 2;
-      const travel = Math.max(24, rect.width * JOY_TRAVEL_RATIO);
-
-      const dx = clientX - cx;
-      const dy = clientY - cy;
-      const length = Math.hypot(dx, dy);
-      const clamped = Math.min(length, travel);
-      const ux = length > 0 ? dx / length : 0;
-      const uy = length > 0 ? dy / length : 0;
-
-      setKnob({ x: ux * clamped, y: uy * clamped });
-
-      const nx = dx / travel;
-      const ny = dy / travel;
-      const next = new Set<string>();
-      if (Math.hypot(nx, ny) > JOY_DEADZONE) {
-        if (nx < -0.35) next.add('KeyA');
-        if (nx > 0.35) next.add('KeyD');
-        if (ny < -0.55) next.add('KeyW');
-        if (ny > 0.55) next.add('KeyS');
-      }
-      applyJoystickKeys(next);
-    },
-    [applyJoystickKeys]
-  );
-
-  // If the controls unmount (pause, KO, round transition) make sure no virtual
+  // If the controls unmount (pause, KO, round transition), make sure no virtual
   // key is left stuck down in the engine.
   useEffect(() => {
     return () => {
@@ -224,7 +227,7 @@ export function TouchControls({ hud, onVirtualKey, onDash, onSuper }: Props) {
         </div>
       </div>
 
-      {/* Transparent analog joystick — bottom left */}
+      {/* Four-button directional pad — bottom left */}
       <div
         className="fixed z-20 flex select-none flex-col items-center gap-1"
         style={{
@@ -232,55 +235,18 @@ export function TouchControls({ hud, onVirtualKey, onDash, onSuper }: Props) {
           bottom: 'calc(env(safe-area-inset-bottom, 0px) + 14px)',
         }}
       >
-        <div
-          ref={baseRef}
-          aria-label="Movement joystick"
-          role="application"
-          className="touch-stick touch-action-none relative flex items-center justify-center rounded-full border border-white/35 bg-[#06100f]/20 backdrop-blur-[3px] transition-colors duration-100"
-          style={{
-            borderColor: stickActive ? `${char.accentHex}aa` : undefined,
-            boxShadow: stickActive ? `inset 0 0 28px ${char.accentHex}22` : undefined,
-          }}
-          onContextMenu={(e) => e.preventDefault()}
-          onPointerDown={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (joyPointerRef.current !== null) return;
-            joyPointerRef.current = e.pointerId;
-            setStickActive(true);
-            try {
-              e.currentTarget.setPointerCapture?.(e.pointerId);
-            } catch {
-              // Synthetic / unsupported pointer ids can't be captured.
-            }
-            moveJoystick(e.clientX, e.clientY);
-          }}
-          onPointerMove={(e) => {
-            if (joyPointerRef.current !== e.pointerId) return;
-            e.preventDefault();
-            moveJoystick(e.clientX, e.clientY);
-          }}
-          onPointerUp={(e) => {
-            if (joyPointerRef.current !== e.pointerId) return;
-            e.preventDefault();
-            resetJoystick();
-          }}
-          onPointerCancel={() => resetJoystick()}
-          onLostPointerCapture={() => resetJoystick()}
-        >
-          {/* Guide cross */}
-          <span aria-hidden="true" className="absolute inset-y-3 left-1/2 w-px -translate-x-1/2 bg-white/10" />
-          <span aria-hidden="true" className="absolute inset-x-3 top-1/2 h-px -translate-y-1/2 bg-white/10" />
+        <div className="grid grid-cols-3 grid-rows-3 gap-1">
+          <span aria-hidden="true" />
+          <DirectionButton label="UP" arrow="↑" code="KeyW" accent={char.accentHex} onVirtualKey={onVirtualKey} />
+          <span aria-hidden="true" />
 
-          <span
-            aria-hidden="true"
-            className="touch-stick-knob pointer-events-none absolute rounded-full border border-white/55 bg-white/15 backdrop-blur-[2px]"
-            style={{
-              transform: `translate(-50%, -50%) translate(${knob.x}px, ${knob.y}px)`,
-              borderColor: stickActive ? '#ffffff' : undefined,
-              boxShadow: stickActive ? `0 0 16px ${char.accentHex}66` : undefined,
-            }}
-          />
+          <DirectionButton label="LEFT" arrow="←" code="KeyA" accent={char.accentHex} onVirtualKey={onVirtualKey} />
+          <span aria-hidden="true" className="h-11 w-11 rounded-xl border border-white/10 bg-[#06100f]/15" />
+          <DirectionButton label="RIGHT" arrow="→" code="KeyD" accent={char.accentHex} onVirtualKey={onVirtualKey} />
+
+          <span aria-hidden="true" />
+          <DirectionButton label="DOWN" arrow="↓" code="KeyS" accent={char.accentHex} onVirtualKey={onVirtualKey} />
+          <span aria-hidden="true" />
         </div>
         <span className="font-pixel text-[9px] uppercase tracking-[0.22em] text-white/45">Move</span>
       </div>
