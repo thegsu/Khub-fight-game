@@ -337,6 +337,7 @@ export class DetourGameEngine {
 
   public destroy(): void {
     audio.stopBattleMusic();
+    audio.stopCharacterSelectMusic();
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -363,6 +364,10 @@ export class DetourGameEngine {
   }
 
   public selectCharacter(charId: CharacterId): void {
+    if (this.gameState === 'title') {
+      // Start the selection soundtrack from the user's character-selection interaction.
+      audio.startCharacterSelectMusic();
+    }
     const changed = this.selectedCharacter !== charId;
     this.selectedCharacter = charId;
     if (changed && this.gameState === 'title') {
@@ -487,6 +492,7 @@ export class DetourGameEngine {
     const profile = CHARACTERS[this.selectedCharacter];
 
     audio.stopBattleMusic();
+    audio.stopCharacterSelectMusic();
     this.gameState = 'playing';
     this.phase = skipCutscene ? 'fight' : 'cutscene_intro';
     this.outcome = null;
@@ -640,6 +646,7 @@ export class DetourGameEngine {
   public returnToTitle(): void {
     audio.stopBattleMusic();
     this.gameState = 'title';
+    audio.startCharacterSelectMusic();
     this.outcome = null;
     this.defeatReason = null;
     this.activeSuper = null;
@@ -660,6 +667,8 @@ export class DetourGameEngine {
     audio.setMuted(nextMuted);
     if (!nextMuted && this.gameState === 'playing' && this.phase === 'fight') {
       audio.startBattleMusic();
+    } else if (!nextMuted && this.gameState === 'title') {
+      audio.startCharacterSelectMusic();
     }
     this.emitHud(true);
   }
