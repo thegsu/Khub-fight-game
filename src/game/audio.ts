@@ -3,6 +3,8 @@ class RetroAudioEngine {
   private muted = false;
   private musicTimer: number | null = null;
   private musicStep = 0;
+  private characterSelectMusic: HTMLAudioElement | null = null;
+  private characterSelectMusicRequested = false;
 
   private ensureContext(): AudioContext | null {
     if (this.muted || typeof window === 'undefined') return null;
@@ -19,10 +21,43 @@ class RetroAudioEngine {
     return this.ctx;
   }
 
+  private getCharacterSelectMusic(): HTMLAudioElement | null {
+    if (typeof window === 'undefined') return null;
+    if (!this.characterSelectMusic) {
+      const music = new Audio('/audio/character-select.mp3');
+      music.loop = true;
+      music.preload = 'auto';
+      music.volume = 0.35;
+      this.characterSelectMusic = music;
+    }
+    return this.characterSelectMusic;
+  }
+
+  public startCharacterSelectMusic(): void {
+    if (typeof window === 'undefined') return;
+    // Remember the request even while muted so unmuting can resume the menu track.
+    this.characterSelectMusicRequested = true;
+    if (this.muted) return;
+
+    const music = this.getCharacterSelectMusic();
+    if (!music || !music.paused) return;
+    music.play().catch(() => {
+      // Browsers may block playback until the next user interaction.
+    });
+  }
+
+  public stopCharacterSelectMusic(): void {
+    this.characterSelectMusicRequested = false;
+    if (!this.characterSelectMusic) return;
+    this.characterSelectMusic.pause();
+    this.characterSelectMusic.currentTime = 0;
+  }
+
   public setMuted(mute: boolean): void {
     this.muted = mute;
     if (mute) {
       this.stopBattleMusic();
+      this.characterSelectMusic?.pause();
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         try {
           window.speechSynthesis.cancel();
@@ -30,6 +65,8 @@ class RetroAudioEngine {
           // Ignore speech synthesis errors
         }
       }
+    } else if (this.characterSelectMusicRequested) {
+      this.startCharacterSelectMusic();
     }
   }
 
