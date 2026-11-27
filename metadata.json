@@ -1,0 +1,6 @@
+{
+  "name": "Detour: Chapter 1",
+  "description": "A 2.5D pixel fighting game following J, N, P, and S through a jungle road ambush with full combat movesets, parries, throws, and signature Supers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

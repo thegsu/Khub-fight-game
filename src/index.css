@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-pixel: 'Silkscreen', monospace;
+    --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background-color: #0b1312;
+    color: #f4f1ea;
+    font-family: var(--font-sans);
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.touch-action-none {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.touch-cluster {
+  --b: clamp(46px, 12.5vw, 58px);
+  --p: clamp(62px, 17.5vw, 86px);
+  width: calc(var(--b) * 2.8);
+  height: calc(var(--b) * 2.8);
+}
+
+.touch-btn {
+  width: var(--b);
+  height: var(--b);
+}
+
+.touch-btn-lg {
+  width: var(--p);
+  height: var(--p);
+}
+
+.touch-stick {
+  width: clamp(104px, 27.5vw, 136px);
+  height: clamp(104px, 27.5vw, 136px);
+}
+
+.touch-stick-knob {
+  width: 40%;
+  height: 40%;
+}
+
+.font-pixel {
+  font-family: var(--font-pixel);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.pixel-canvas {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
