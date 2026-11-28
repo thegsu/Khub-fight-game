@@ -8,6 +8,10 @@ type FsDocument = Document & {
 type FsElement = HTMLElement & {
   webkitRequestFullscreen?: () => Promise<void> | void;
 };
+type LockableScreenOrientation = ScreenOrientation & {
+  lock?: (orientation: 'landscape') => Promise<void>;
+  unlock?: () => void;
+};
 
 function getFullscreenElement() {
   const doc = document as FsDocument;
@@ -22,17 +26,39 @@ function isFullscreenSupported() {
 
 async function toggleFullscreen() {
   const doc = document as FsDocument;
+  const orientation =
+    typeof screen !== 'undefined'
+      ? (screen.orientation as LockableScreenOrientation | undefined)
+      : undefined;
+
   try {
     if (getFullscreenElement()) {
       if (doc.exitFullscreen) await doc.exitFullscreen();
       else await doc.webkitExitFullscreen?.();
+      try {
+        orientation?.unlock?.();
+      } catch {
+        // Some browsers do not implement orientation unlock.
+      }
+      return;
+    }
+
+    const el = document.documentElement as FsElement;
+    if (el.requestFullscreen) {
+      await el.requestFullscreen({ navigationUI: 'hide' });
     } else {
-      const el = document.documentElement as FsElement;
-      if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
-      else await el.webkitRequestFullscreen?.();
+      await el.webkitRequestFullscreen?.();
+    }
+
+    // On supported mobile browsers, landscape locking is normally allowed
+    // only after entering fullscreen. This is still a user-initiated action.
+    try {
+      await orientation?.lock?.('landscape');
+    } catch {
+      // Fullscreen may still work even if this browser cannot lock orientation.
     }
   } catch {
-    // Browser refused the request (e.g. not triggered by a user gesture); ignore.
+    // Browser refused the fullscreen request; users can rotate the device manually.
   }
 }
 
@@ -57,7 +83,7 @@ export function FullscreenButton({ className = '' }: Props) {
 
   if (!supported) return null;
 
-  const label = isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen';
+  const label = isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen and landscape mode';
 
   return (
     <button
