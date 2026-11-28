@@ -1686,13 +1686,13 @@ export function renderTitleHomeAnimeScene(ctx: CanvasRenderingContext2D, time: n
 
       const cellW = Math.floor(chillImg.naturalWidth / 4);
       const cellH = chillImg.naturalHeight;
-      const drawW = 166;
+      const drawW = 142;
       const drawH = Math.round((cellH / cellW) * drawW);
-      const seatAnchorX = 326;
-      const seatAnchorY = 408;
+      const seatAnchorX = 452;
+      const seatAnchorY = 390;
 
       // Soft contact shadow on sofa cushion
-      drawShadow(ctx, seatAnchorX + drawW * 0.42, seatAnchorY - 6, 56, 8, 0.34);
+      drawShadow(ctx, seatAnchorX + drawW * 0.44, seatAnchorY - 4, 48, 6, 0.32);
       ctx.drawImage(
         chillImg,
         frameIdx * cellW,
@@ -1709,7 +1709,7 @@ export function renderTitleHomeAnimeScene(ctx: CanvasRenderingContext2D, time: n
     // Dynamic volumetric TV glow cone onto sofa, coffee table, and Manu
     const tvGlowRgb =
       sceneCycle === 0 ? '192, 132, 252' : sceneCycle === 1 ? '168, 85, 247' : '244, 114, 182';
-    const tvCone = ctx.createLinearGradient(scrX, scrY + 52, 410, 385);
+    const tvCone = ctx.createLinearGradient(scrX, scrY + 52, 485, 375);
     tvCone.addColorStop(0, `rgba(${tvGlowRgb}, ${(0.24 * flicker).toFixed(3)})`);
     tvCone.addColorStop(0.55, `rgba(${tvGlowRgb}, ${(0.09 * flicker).toFixed(3)})`);
     tvCone.addColorStop(1, `rgba(${tvGlowRgb}, 0)`);
@@ -1717,8 +1717,8 @@ export function renderTitleHomeAnimeScene(ctx: CanvasRenderingContext2D, time: n
     ctx.beginPath();
     ctx.moveTo(scrX, scrY + 6);
     ctx.lineTo(scrX, scrY + scrH - 6);
-    ctx.lineTo(395, 430);
-    ctx.lineTo(395, 290);
+    ctx.lineTo(485, 422);
+    ctx.lineTo(485, 290);
     ctx.closePath();
     ctx.fill();
 

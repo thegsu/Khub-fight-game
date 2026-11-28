@@ -54,7 +54,7 @@ export function TitleScreen({
   };
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col justify-between p-6 md:p-9 pointer-events-none">
+    <div className="fixed inset-0 z-20 flex flex-col justify-between p-4 md:p-8 pointer-events-none">
       {/* Movie-Poster Title Lockup */}
       <div className="pointer-events-auto max-w-lg">
         <div className="text-[11px] font-mono-tabular uppercase tracking-[0.26em] text-amber-300/85 mb-2">
@@ -73,7 +73,7 @@ export function TitleScreen({
 
       {/* Bottom Dock: Left Dropdown Character Selector + Subtle Right Key Hint */}
       <div className="flex items-end justify-between gap-4">
-        <div className="pointer-events-auto w-full max-w-[336px] flex flex-col gap-3">
+        <div className="pointer-events-auto w-full max-w-[292px] sm:max-w-[320px] flex flex-col gap-3">
           <div className="relative">
             {/* Expandable Dropdown Card List (opens upward cleanly) */}
             {dropdownOpen && (

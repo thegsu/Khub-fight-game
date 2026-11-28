@@ -2227,12 +2227,13 @@ export class DetourGameEngine {
       }
 
       // Soft left gradient behind minimal dropdown selector for crisp contrast
-      const leftShade = ctx.createLinearGradient(0, 0, 420, 0);
-      leftShade.addColorStop(0, 'rgba(5, 9, 14, 0.76)');
-      leftShade.addColorStop(0.7, 'rgba(5, 9, 14, 0.3)');
+      const shadeW = this.titleDisplayChar === 'M' ? 360 : 420;
+      const leftShade = ctx.createLinearGradient(0, 0, shadeW, 0);
+      leftShade.addColorStop(0, 'rgba(5, 9, 14, 0.72)');
+      leftShade.addColorStop(0.7, 'rgba(5, 9, 14, 0.25)');
       leftShade.addColorStop(1, 'rgba(5, 9, 14, 0)');
       ctx.fillStyle = leftShade;
-      ctx.fillRect(0, 0, 420, VIRTUAL_HEIGHT);
+      ctx.fillRect(0, 0, shadeW, VIRTUAL_HEIGHT);
 
       // Black fadeout / fade-in veil when switching characters on the main menu
       if (this.titleCharFadeTimer > 0) {
