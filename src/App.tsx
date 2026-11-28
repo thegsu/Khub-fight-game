@@ -46,11 +46,25 @@ export default function App() {
   const engineRef = useRef<DetourGameEngine | null>(null);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [touchMode, setTouchMode] = useState(false);
+  const [portraitMode, setPortraitMode] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(orientation: portrait)').matches
+  );
 
   useEffect(() => {
     const media = window.matchMedia('(any-pointer: coarse), (max-width: 1100px)');
     const forcedTouch = new URLSearchParams(window.location.search).get('touch') === '1';
     const sync = () => setTouchMode(forcedTouch || media.matches);
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
+
+  // Show a mobile-only hint while the device is held in portrait. The browser
+  // may lock to landscape after the user taps the fullscreen control, but it
+  // cannot reliably rotate the device automatically on page load.
+  useEffect(() => {
+    const media = window.matchMedia('(orientation: portrait)');
+    const sync = () => setPortraitMode(media.matches);
     sync();
     media.addEventListener('change', sync);
     return () => media.removeEventListener('change', sync);
@@ -119,6 +133,34 @@ export default function App() {
       {hud.gameState !== 'playing' && hud.gameState !== 'paused' && (
         <div className="fixed top-3 right-3 md:top-4 md:right-4 z-[60]">
           <FullscreenButton className="w-9 h-9 bg-[#0b1312]/88 hover:bg-[#1a2926]" />
+        </div>
+      )}
+
+      {touchMode && portraitMode && (
+        <div
+          className="fixed inset-0 z-[40] flex items-center justify-center p-6 pointer-events-none"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="w-full max-w-sm rounded-xl border border-amber-300/35 bg-[#050909]/90 px-6 py-7 text-center shadow-2xl backdrop-blur-md">
+            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-xl border border-amber-300/30 bg-amber-300/10 text-amber-300">
+              <svg viewBox="0 0 48 48" className="h-10 w-10" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="5" y="13" width="25" height="22" rx="3" />
+                <path d="M15 30h5" />
+                <path d="M34 10a10 10 0 0 1 7 9" />
+                <path d="m40 8 1 11-10-2" />
+              </svg>
+            </div>
+            <div className="font-pixel text-sm tracking-wider text-amber-300">
+              PLAY IN LANDSCAPE
+            </div>
+            <p className="mt-3 text-sm leading-relaxed text-slate-100">
+              Turn your phone sideways for a wider game screen and easier controls.
+            </p>
+            <p className="mt-2 text-xs leading-relaxed text-slate-400">
+              You can tap the expand icon in the top-right to enter fullscreen. Supported browsers will also try to switch to landscape automatically.
+            </p>
+          </div>
         </div>
       )}
 
