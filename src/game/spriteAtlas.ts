@@ -3,16 +3,20 @@ export type SpriteKey =
   | 'char_N'
   | 'char_P'
   | 'char_S'
+  | 'char_M'
   | 'sheet_J'
   | 'sheet_N'
   | 'sheet_P'
   | 'sheet_S'
+  | 'sheet_M'
   | 'sheet_bandit1'
   | 'sheet_bandit2'
   | 'fight_J'
   | 'fight_N'
   | 'fight_P'
   | 'fight_S'
+  | 'fight_M'
+  | 'fight_M_anime'
   | 'fight_bandit1'
   | 'fight_bandit2'
   | 'scooter_red'
@@ -25,23 +29,29 @@ export type SpriteKey =
   | 'ride_white'
   | 'badguy_bike'
   | 'jungle_canopy'
-  | 'jungle_ferns';
+  | 'jungle_ferns'
+  | 'manu_home_bg'
+  | 'manu_home_chill';
 
 const SPRITE_PATHS: Record<SpriteKey, string> = {
   char_J: '/assets/sprites/char_J.png',
   char_N: '/assets/sprites/char_N.png',
   char_P: '/assets/sprites/char_P.png',
   char_S: '/assets/sprites/char_S.png',
+  char_M: '/assets/sprites/char_M.png',
   sheet_J: '/assets/sprites/sheet_J.png',
   sheet_N: '/assets/sprites/sheet_N.png',
   sheet_P: '/assets/sprites/sheet_P.png',
   sheet_S: '/assets/sprites/sheet_S.png',
+  sheet_M: '/assets/sprites/sheet_M.png',
   sheet_bandit1: '/assets/sprites/sheet_bandit1.png',
   sheet_bandit2: '/assets/sprites/sheet_bandit2.png',
   fight_J: '/assets/sprites/fight_J.png',
   fight_N: '/assets/sprites/fight_N.png',
   fight_P: '/assets/sprites/fight_P.png',
   fight_S: '/assets/sprites/fight_S.png',
+  fight_M: '/assets/sprites/fight_M.png',
+  fight_M_anime: '/assets/sprites/fight_M_anime.png',
   fight_bandit1: '/assets/sprites/fight_bandit1.png',
   fight_bandit2: '/assets/sprites/fight_bandit2.png',
   scooter_red: '/assets/sprites/scooter_red.png',
@@ -55,6 +65,8 @@ const SPRITE_PATHS: Record<SpriteKey, string> = {
   badguy_bike: '/assets/sprites/badguy_bike.png',
   jungle_canopy: '/assets/sprites/jungle_canopy.png',
   jungle_ferns: '/assets/sprites/jungle_ferns.png',
+  manu_home_bg: '/assets/sprites/manu_home_bg.png',
+  manu_home_chill: '/assets/sprites/manu_home_chill.png',
 };
 
 class SpriteAtlas {

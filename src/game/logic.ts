@@ -16,12 +16,16 @@ export function clamp(val: number, min: number, max: number): number {
 export function getScaledMoveTiming(
   move: MoveSpec,
   attackSpeedMult: number,
-  voidBoost = false
+  voidBoost = false,
+  animeBoost = false
 ): { startupSec: number; activeSec: number; recoverySec: number; totalSec: number } {
-  const speed = attackSpeedMult * (voidBoost ? SUPER_CONSTANTS.N_VOID_ATK_SPEED_MULT : 1);
-  const startupSec = Math.max(0.04, move.startupSec / speed);
-  const activeSec = Math.max(0.05, move.activeSec / Math.sqrt(speed));
-  const recoverySec = Math.max(0.08, move.recoverySec / speed);
+  const speed =
+    attackSpeedMult *
+    (voidBoost ? SUPER_CONSTANTS.N_VOID_ATK_SPEED_MULT : 1) *
+    (animeBoost ? SUPER_CONSTANTS.M_ANIME_ATK_SPEED_MULT : 1);
+  const startupSec = Math.max(0.035, move.startupSec / speed);
+  const activeSec = Math.max(0.045, move.activeSec / Math.sqrt(speed));
+  const recoverySec = Math.max(0.065, move.recoverySec / speed);
   return {
     startupSec,
     activeSec,
@@ -77,9 +81,18 @@ export function resolveStrike(params: {
   moveId: FighterMoveId;
   defender: FighterActor;
   voidBoost?: boolean;
+  animeBoost?: boolean;
   comboCount?: number;
 }): StrikeResolution {
-  const { attackerDamageMult, attackerFacing, moveId, defender, voidBoost = false, comboCount = 0 } = params;
+  const {
+    attackerDamageMult,
+    attackerFacing,
+    moveId,
+    defender,
+    voidBoost = false,
+    animeBoost = false,
+    comboCount = 0,
+  } = params;
   const move = FIGHT_MOVES[moveId];
 
   if (defender.isDead || defender.state === 'ko' || defender.invulnTimer > 0) {
@@ -108,7 +121,8 @@ export function resolveStrike(params: {
   }
 
   const voidDmgMult = voidBoost ? SUPER_CONSTANTS.N_VOID_DMG_MULT : 1;
-  const rawBase = move.damage * attackerDamageMult * voidDmgMult;
+  const animeDmgMult = animeBoost ? SUPER_CONSTANTS.M_ANIME_DMG_MULT : 1;
+  const rawBase = move.damage * attackerDamageMult * voidDmgMult * animeDmgMult;
 
   // Blocking check (disabled while stunned in Void Domain or Dizzy)
   const canDefend = defender.voidStunTimer <= 0 && defender.state !== 'dizzy' && defender.airY <= 0;
@@ -314,10 +328,72 @@ export function resolveThrowAttempt(params: {
   return { outcome: 'thrown', damage: dmg, defender: thrown };
 }
 
+export function resolveNinjaDashSlash(params: {
+  attackerFacing: 1 | -1;
+  defender: FighterActor;
+  comboCount?: number;
+}): StrikeResolution {
+  const { attackerFacing, defender, comboCount = 0 } = params;
+  if (defender.isDead || defender.state === 'ko' || defender.invulnTimer > 0) {
+    return { outcome: 'whiff', damage: 0, defender, callout: null };
+  }
+
+  const scaling = getComboScaling(comboCount);
+  const damage = Math.max(4, Math.round(SUPER_CONSTANTS.M_NINJA_DASH_SLASH_DMG * scaling));
+  const nextHp = Math.max(0, defender.hp - damage);
+  const ko = nextHp <= 0;
+
+  if (ko) {
+    const koDef: FighterActor = {
+      ...defender,
+      hp: 0,
+      isDead: true,
+      state: 'ko',
+      stateTimer: 99,
+      stateDuration: 99,
+      vx: attackerFacing * 220,
+      vy: 280,
+      airY: Math.max(defender.airY, 4),
+      hitFlash: 0.22,
+      comboHitsTaken: defender.comboHitsTaken + 1,
+    };
+    return { outcome: 'hit', damage, defender: koDef, callout: 'K.O.!' };
+  }
+
+  const nextDizzy = clamp(defender.dizzyMeter + 12, 0, 100);
+  const nextState: FighterState = nextDizzy >= 100 ? 'dizzy' : 'hit_light_stand';
+  const nextDuration = nextState === 'dizzy' ? 2.0 : 0.24;
+
+  const hitDef: FighterActor = {
+    ...defender,
+    hp: nextHp,
+    dizzyMeter: nextState === 'dizzy' ? 0 : nextDizzy,
+    state: nextState,
+    stateTimer: nextDuration,
+    stateDuration: nextDuration,
+    vx: attackerFacing * 42,
+    hitFlash: 0.14,
+    comboHitsTaken: defender.comboHitsTaken + 1,
+  };
+
+  return {
+    outcome: 'hit',
+    damage,
+    defender: hitDef,
+    callout: nextState === 'dizzy' ? 'DIZZY!' : 'NINJA SLASH!',
+  };
+}
+
 export function computeSuperSingleHitDamage(charId: CharacterId): number {
   if (charId === 'S') return SUPER_CONSTANTS.S_ULTIMATE_SMASH_DMG;
   if (charId === 'P') return SUPER_CONSTANTS.P_MOON_FIXED_DMG;
   if (charId === 'J') return SUPER_CONSTANTS.J_THUNDER_STRIKES * SUPER_CONSTANTS.J_THUNDER_PER_STRIKE_DMG;
+  if (charId === 'M') {
+    return Math.round(
+      CHARACTERS.M.damageMult * SUPER_CONSTANTS.M_ANIME_DMG_MULT * 14 * 12 +
+        SUPER_CONSTANTS.M_NINJA_DASH_SLASH_DMG * 3
+    );
+  }
   // N's Void Domain empowers N's rapid combos rather than a single hit
   return Math.round(CHARACTERS.N.damageMult * SUPER_CONSTANTS.N_VOID_DMG_MULT * 14 * 12);
 }

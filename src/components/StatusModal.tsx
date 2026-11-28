@@ -36,7 +36,11 @@ export function StatusModal({ hud, onResume, onRestart, onReturnTitle }: Props) 
           {isPaused
             ? 'Take a breather or review your fighter’s Super before jumping back into the brawl.'
             : isVictory
-            ? 'Both jungle raiders are down for the count. The road is yours.'
+            ? hud.selectedCharacter === 'M'
+              ? '“Bye bye!” Both jungle raiders are down—time to get back to watching anime.'
+              : 'Both jungle raiders are down for the count. The road is yours.'
+            : hud.selectedCharacter === 'M'
+            ? `“Bye bye...” ${hud.defeatReason || 'The jungle raiders overwhelmed you.'}`
             : hud.defeatReason || 'The jungle raiders overwhelmed you.'}
         </p>
 

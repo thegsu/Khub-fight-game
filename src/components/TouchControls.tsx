@@ -163,6 +163,8 @@ function DirectionButton({ label, arrow, code, accent, onVirtualKey }: Direction
 
 export function TouchControls({ hud, onVirtualKey, onDash, onSuper }: Props) {
   const char = CHARACTERS[hud.selectedCharacter];
+  const activeAccent =
+    hud.selectedCharacter === 'M' && hud.superActiveName ? '#c084fc' : char.accentHex;
   const superReady = hud.superReady;
 
   // If the controls unmount (pause, KO, round transition), make sure no virtual
@@ -194,7 +196,7 @@ export function TouchControls({ hud, onVirtualKey, onDash, onSuper }: Props) {
             <ActionButton
               label="SUPER"
               onPress={onSuper}
-              accent={char.accentHex}
+              accent={activeAccent}
               ready={superReady}
               badge={!superReady && !hud.superActiveName ? `${Math.ceil(hud.superCooldown)}s` : null}
             />
@@ -237,15 +239,15 @@ export function TouchControls({ hud, onVirtualKey, onDash, onSuper }: Props) {
       >
         <div className="grid grid-cols-3 grid-rows-3 gap-1">
           <span aria-hidden="true" />
-          <DirectionButton label="UP" arrow="↑" code="KeyW" accent={char.accentHex} onVirtualKey={onVirtualKey} />
+          <DirectionButton label="UP" arrow="↑" code="KeyW" accent={activeAccent} onVirtualKey={onVirtualKey} />
           <span aria-hidden="true" />
 
-          <DirectionButton label="LEFT" arrow="←" code="KeyA" accent={char.accentHex} onVirtualKey={onVirtualKey} />
+          <DirectionButton label="LEFT" arrow="←" code="KeyA" accent={activeAccent} onVirtualKey={onVirtualKey} />
           <span aria-hidden="true" className="h-11 w-11 rounded-xl border border-white/10 bg-[#06100f]/15" />
-          <DirectionButton label="RIGHT" arrow="→" code="KeyD" accent={char.accentHex} onVirtualKey={onVirtualKey} />
+          <DirectionButton label="RIGHT" arrow="→" code="KeyD" accent={activeAccent} onVirtualKey={onVirtualKey} />
 
           <span aria-hidden="true" />
-          <DirectionButton label="DOWN" arrow="↓" code="KeyS" accent={char.accentHex} onVirtualKey={onVirtualKey} />
+          <DirectionButton label="DOWN" arrow="↓" code="KeyS" accent={activeAccent} onVirtualKey={onVirtualKey} />
           <span aria-hidden="true" />
         </div>
         <span className="font-pixel text-[9px] uppercase tracking-[0.22em] text-white/45">Move</span>

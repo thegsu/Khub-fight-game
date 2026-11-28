@@ -94,13 +94,13 @@ export default function App() {
 
     const params = new URLSearchParams(window.location.search);
     const charParam = params.get('char');
-    const validChars: CharacterId[] = ['J', 'N', 'P', 'S'];
+    const validChars: CharacterId[] = ['J', 'N', 'P', 'S', 'M'];
     const initialChar: CharacterId = validChars.includes(charParam as CharacterId)
       ? (charParam as CharacterId)
       : 'J';
 
     if (charParam && validChars.includes(charParam as CharacterId)) {
-      engine.selectCharacter(initialChar);
+      engine.selectCharacter(initialChar, true);
     }
     if (params.get('autostart') === '1') {
       engine.startNewRun(initialChar, params.get('skipcutscene') === '1');

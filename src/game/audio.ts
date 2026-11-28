@@ -254,6 +254,51 @@ class RetroAudioEngine {
     setTimeout(() => this.playTone(145, 0.28, 'square', 0.105, 42), 370);
   }
 
+  public playSuperAnime(): void {
+    // Dramatic anime transformation chord & rising chakra power surge
+    this.playTone(110, 0.38, 'sawtooth', 0.12, 55);
+    this.playTone(220, 0.34, 'triangle', 0.1, 880);
+    setTimeout(() => this.playTone(523.25, 0.22, 'square', 0.08, 1046.5), 95);
+    setTimeout(() => this.playTone(783.99, 0.28, 'triangle', 0.09, 1567.98), 185);
+    setTimeout(() => this.playTone(1174.66, 0.34, 'sine', 0.085, 880), 270);
+  }
+
+  public playNinjaSlash(): void {
+    // Razor-fast anime blade slash whoosh + crisp metallic ring
+    this.playTone(980, 0.06, 'sawtooth', 0.085, 220);
+    setTimeout(() => this.playTone(1760, 0.08, 'triangle', 0.06, 920), 18);
+  }
+
+  private speakLine(text: string, pitch = 1.25, rate = 1.05): void {
+    if (this.muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.pitch = pitch;
+      utter.rate = rate;
+      utter.volume = 0.95;
+      window.speechSynthesis.speak(utter);
+    } catch {
+      // Ignore if speech synthesis is unavailable
+    }
+  }
+
+  public playManuTaunt(): void {
+    this.playTone(587.33, 0.08, 'triangle', 0.075, 783.99);
+    setTimeout(() => this.playTone(880, 0.12, 'triangle', 0.075), 85);
+    this.speakLine('Come on!', 1.28, 1.08);
+  }
+
+  public playManuByeBye(victory: boolean): void {
+    if (victory) {
+      this.playVictory();
+      setTimeout(() => this.speakLine('Bye bye!', 1.3, 1.02), 180);
+    } else {
+      this.playDefeat();
+      setTimeout(() => this.speakLine('Bye bye...', 1.12, 0.9), 180);
+    }
+  }
+
   public playAlert(): void {
     this.playTone(620, 0.09, 'square', 0.07);
     setTimeout(() => this.playTone(480, 0.11, 'square', 0.07), 95);

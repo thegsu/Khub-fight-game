@@ -1,4 +1,4 @@
-export type CharacterId = 'J' | 'N' | 'P' | 'S';
+export type CharacterId = 'J' | 'N' | 'P' | 'S' | 'M';
 
 export type GameState = 'title' | 'playing' | 'paused' | 'gameover';
 
@@ -64,8 +64,8 @@ export type FighterState =
 export interface CharacterProfile {
   id: CharacterId;
   name: string;
-  scooter: ScooterId;
-  scooterRole: 'Driver' | 'Passenger';
+  scooter?: ScooterId;
+  scooterRole?: 'Driver' | 'Passenger';
   traitTitle: string;
   traitSummary: string;
   superName: string;
@@ -167,13 +167,28 @@ export interface ActiveSuperEffect {
   smashFistScale: number;
   smashImpacted: boolean;
   thunderStrikesDone: number;
+  ninjaSlashTimer?: number;
+  ninjaSlashCount?: number;
 }
 
 export interface MoveSlashFx {
   x: number;
   y: number;
   facing: 1 | -1;
-  kind: 'punch' | 'heavy_punch' | 'kick' | 'high_kick' | 'uppercut' | 'sweep' | 'overhead' | 'dive' | 'parry' | 'guard' | 'thunder' | 'void';
+  kind:
+    | 'punch'
+    | 'heavy_punch'
+    | 'kick'
+    | 'high_kick'
+    | 'uppercut'
+    | 'sweep'
+    | 'overhead'
+    | 'dive'
+    | 'parry'
+    | 'guard'
+    | 'thunder'
+    | 'void'
+    | 'ninja_slash';
   color: string;
   timer: number;
   duration: number;

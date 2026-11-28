@@ -286,7 +286,8 @@ export function drawActorSpotlight(
   actor: FighterActor,
   groundY: number,
   time: number,
-  inVoid: boolean
+  inVoid: boolean,
+  animeAura = false
 ): void {
   if (actor.isDead) return;
 
@@ -298,6 +299,10 @@ export function drawActorSpotlight(
       ? '94, 234, 212'
       : actor.charId === 'S'
       ? '163, 230, 53'
+      : actor.charId === 'M'
+      ? animeAura
+        ? '192, 132, 252'
+        : '250, 204, 21'
       : '56, 189, 248'
     : '248, 113, 113';
 
@@ -495,6 +500,29 @@ export function drawMoveSlashEffects(ctx: CanvasRenderingContext2D, slashes: Mov
       ctx.beginPath();
       ctx.arc(4, 0, 24 + progress * 10, -0.7, 0.7);
       ctx.stroke();
+    } else if (s.kind === 'ninja_slash') {
+      // Razor-sharp purple anime katana slash arcs + motion streaks
+      ctx.strokeStyle = '#a855f7';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(-8, 0, 44 + progress * 18, -1.15, 0.95);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#f3e8ff';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(-2, -2, 38 + progress * 14, -0.95, 0.78);
+      ctx.stroke();
+
+      // Diagonal cross-cut blade streak
+      ctx.strokeStyle = '#e879f9';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-26, -30);
+      ctx.lineTo(44 + progress * 22, 24);
+      ctx.stroke();
+
+      px(ctx, 22 + progress * 16, -6, 20, 3, '#ffffff');
     }
 
     ctx.restore();
@@ -1129,8 +1157,12 @@ export function drawFighterSprite(
   time: number,
   superFx: ActiveSuperEffect | null
 ): void {
+  const isManuAnime = Boolean(superFx && superFx.charId === 'M' && actor.isPlayer && actor.charId === 'M');
+  const animeSheetReady = isManuAnime && spriteAtlas.get('fight_M_anime') !== null;
   const sheetKey: SpriteKey = actor.isPlayer
-    ? `fight_${actor.charId ?? 'J'}`
+    ? animeSheetReady
+      ? 'fight_M_anime'
+      : `fight_${actor.charId ?? 'J'}`
     : actor.enemyKind === 'enforcer'
     ? 'fight_bandit2'
     : 'fight_bandit1';
@@ -1149,7 +1181,14 @@ export function drawFighterSprite(
     for (let i = 0; i < 4; i++) {
       const puffX = actor.x + dir * (14 + i * 10);
       const puffY = groundY - 4 - ((time * 32 + i * 4) % 10);
-      px(ctx, puffX, puffY, 6 - i, 5 - i, 'rgba(203, 213, 225, 0.7)');
+      px(
+        ctx,
+        puffX,
+        puffY,
+        6 - i,
+        5 - i,
+        isManuAnime ? 'rgba(192, 132, 252, 0.85)' : 'rgba(203, 213, 225, 0.7)'
+      );
     }
   }
 
@@ -1173,6 +1212,51 @@ export function drawFighterSprite(
         alpha: 0.36 - g * 0.1,
       });
     }
+  }
+
+  // Manu's Anime Awakening purple aura flames + ninja speed afterimages
+  if (isManuAnime) {
+    const dashOrAttack =
+      actor.state === 'run_dash' || actor.state === 'backdash' || actor.state === 'attack';
+    const ghosts = dashOrAttack ? 4 : 2;
+    const stepDist = dashOrAttack ? 20 : 10;
+    for (let g = 1; g <= ghosts; g++) {
+      drawSheetFrame(ctx, sheetKey, frame, actor.x - actor.facing * g * stepDist, screenY, targetH, {
+        cols: FIGHT_SHEET_COLS,
+        facing: actor.facing,
+        alpha: (dashOrAttack ? 0.44 : 0.22) - g * 0.075,
+      });
+    }
+
+    ctx.save();
+    const auraPulse = 1 + Math.sin(time * 16) * 0.1;
+    const auraGrad = ctx.createRadialGradient(
+      actor.x,
+      screenY - 68,
+      10,
+      actor.x,
+      screenY - 68,
+      64 * auraPulse
+    );
+    auraGrad.addColorStop(0, 'rgba(192, 132, 252, 0.42)');
+    auraGrad.addColorStop(0.55, 'rgba(147, 51, 234, 0.26)');
+    auraGrad.addColorStop(1, 'rgba(88, 28, 135, 0)');
+    ctx.fillStyle = auraGrad;
+    ctx.beginPath();
+    ctx.ellipse(Math.round(actor.x), Math.round(screenY - 66), 44 * auraPulse, 72 * auraPulse, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rising purple flame wisps around Manu
+    for (let f = 0; f < 6; f++) {
+      const phase = (time * 3.4 + f * 0.17) % 1;
+      const fx = actor.x + Math.sin(time * 7 + f * 1.9) * 26;
+      const fy = screenY - 14 - phase * 112;
+      const h = 10 + (1 - phase) * 12;
+      ctx.globalAlpha = Math.max(0, 0.78 * (1 - phase));
+      px(ctx, fx - 2, fy, 4, h, f % 2 === 0 ? '#c084fc' : '#a855f7');
+      px(ctx, fx - 1, fy + 2, 2, Math.max(2, h - 5), '#f3e8ff');
+    }
+    ctx.restore();
   }
 
   // Smartabya's Ultimate Smash charge aura while rising
@@ -1429,5 +1513,500 @@ export function renderSuperWorldFx(
       px(ctx, player.x + player.facing * 45 - 105, groundY - 10, 210, 12, '#facc15');
     }
     ctx.restore();
+    return;
   }
+
+  if (superFx.charId === 'M') {
+    // Manu - ANIME AWAKENING: Dramatic purple chakra surge, speed-lines & 10s aura field
+    const elapsed = superFx.duration - superFx.timer;
+    ctx.save();
+
+    // Dark violet anime battle tint around edges
+    const vig = ctx.createRadialGradient(
+      player.x,
+      groundY - 72,
+      80,
+      VIRTUAL_WIDTH / 2,
+      VIRTUAL_HEIGHT / 2,
+      VIRTUAL_WIDTH * 0.65
+    );
+    vig.addColorStop(0, 'rgba(88, 28, 135, 0.08)');
+    vig.addColorStop(1, 'rgba(18, 6, 36, 0.56)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+
+    // Initial dramatic burst pillar & flash on activation
+    if (elapsed < 0.48) {
+      const burstRatio = 1 - elapsed / 0.48;
+      ctx.fillStyle = `rgba(216, 180, 254, ${(burstRatio * 0.34).toFixed(3)})`;
+      ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+      const beamW = 34 + (1 - burstRatio) * 68;
+      px(ctx, player.x - beamW / 2, 0, beamW, groundY + 8, `rgba(168, 85, 247, ${(burstRatio * 0.65).toFixed(2)})`);
+      px(ctx, player.x - beamW * 0.25, 0, beamW * 0.5, groundY + 8, `rgba(250, 245, 255, ${(burstRatio * 0.78).toFixed(2)})`);
+      ctx.strokeStyle = `rgba(232, 121, 249, ${burstRatio.toFixed(2)})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(Math.round(player.x), groundY + 2, 48 + (1 - burstRatio) * 210, 18 + (1 - burstRatio) * 28, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Manga / anime horizontal speed lines along top & bottom edges
+    for (let i = 0; i < 10; i++) {
+      const ly = i < 5 ? 58 + i * 18 : groundY + 26 + (i - 5) * 14;
+      const lx =
+        ((i * 195 - Math.floor(time * 920)) % (VIRTUAL_WIDTH + 220) + VIRTUAL_WIDTH + 220) %
+          (VIRTUAL_WIDTH + 220) -
+        110;
+      px(ctx, lx, ly, 72 + (i % 3) * 24, 2, i % 2 === 0 ? 'rgba(192, 132, 252, 0.42)' : 'rgba(245, 208, 254, 0.32)');
+    }
+
+    // Pulsing purple chakra ring under Manu's feet
+    const ringPulse = 1 + Math.sin(time * 12) * 0.08;
+    ctx.strokeStyle = 'rgba(192, 132, 252, 0.8)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(Math.round(player.x), groundY + 3, 58 * ringPulse, 13 * ringPulse, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Floating violet energy sparks
+    for (let i = 0; i < 14; i++) {
+      const sx = ((i * 83 + Math.floor(time * 70)) % VIRTUAL_WIDTH);
+      const sy = 80 + ((i * 59) % 330) + Math.sin(time * 5 + i) * 9;
+      px(ctx, sx, sy, 3, 3, i % 3 === 0 ? 'rgba(250, 204, 21, 0.55)' : 'rgba(192, 132, 252, 0.65)');
+    }
+
+    ctx.restore();
+  }
+}
+
+// ==================== TITLE SCREEN: MANU HOME ANIME SCENE ====================
+
+export function renderTitleHomeAnimeScene(ctx: CanvasRenderingContext2D, time: number): void {
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+
+  const bgImg = spriteAtlas.get('manu_home_bg');
+  const chillImg = spriteAtlas.get('manu_home_chill');
+
+  if (bgImg) {
+    ctx.drawImage(bgImg, 0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+
+    // Subtle twinkling stars inside the moonlit window (left side of room)
+    const winStars = [
+      [112, 134],
+      [148, 178],
+      [196, 128],
+      [212, 206],
+      [126, 232],
+    ];
+    for (let i = 0; i < winStars.length; i++) {
+      const tw = 0.35 + 0.65 * Math.abs(Math.sin(time * 2.2 + i * 1.3));
+      ctx.fillStyle = `rgba(224, 242, 254, ${tw.toFixed(2)})`;
+      ctx.fillRect(winStars[i][0], winStars[i][1], 2, 2);
+    }
+
+    // Animated Pixel Anime Show inside exact TV Screen Bezel (749, 217, 148x105)
+    const scrX = 749;
+    const scrY = 217;
+    const scrW = 148;
+    const scrH = 105;
+    const sceneCycle = Math.floor(time * 0.85) % 3;
+    const flicker = 0.88 + Math.sin(time * 17) * 0.07 + Math.cos(time * 29) * 0.05;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(scrX, scrY, scrW, scrH);
+    ctx.clip();
+
+    px(
+      ctx,
+      scrX,
+      scrY,
+      scrW,
+      scrH,
+      sceneCycle === 0 ? '#2e1065' : sceneCycle === 1 ? '#1e1b4b' : '#4a044e'
+    );
+
+    // Speed lines on TV screen
+    for (let l = 0; l < 7; l++) {
+      const lx = scrX + ((Math.floor(time * 170) + l * 26) % (scrW - 22));
+      px(ctx, lx, scrY + 10 + l * 13, 22, 2, 'rgba(244, 114, 182, 0.52)');
+    }
+
+    if (sceneCycle === 0) {
+      // Scene A: Samurai Aura Awakening Burst
+      const pulse = Math.sin(time * 12) * 3;
+      drawPixelCircle(ctx, scrX + 94, scrY + 50, 22 + pulse, 'rgba(192, 132, 252, 0.55)');
+      drawPixelCircle(ctx, scrX + 94, scrY + 50, 10, '#f5d0fe');
+      px(ctx, scrX + 36, scrY + 34, 16, 46, '#090b10');
+      px(ctx, scrX + 39, scrY + 36, 10, 12, '#fde68a');
+      px(ctx, scrX + 37, scrY + 48, 14, 24, '#a855f7');
+    } else if (sceneCycle === 1) {
+      // Scene B: Purple Katana Moon Slash
+      drawPixelCircle(ctx, scrX + 110, scrY + 28, 14, '#fef08a');
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(scrX + 20, scrY + 78);
+      ctx.lineTo(scrX + 124, scrY + 20);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    } else {
+      // Scene C: Chibi Anime Hero Closeup
+      px(ctx, scrX + 56, scrY + 24, 34, 58, '#ec4899');
+      px(ctx, scrX + 60, scrY + 28, 26, 22, '#fde68a');
+      px(ctx, scrX + 56, scrY + 22, 34, 10, '#1e1b4b');
+      px(ctx, scrX + 28, scrY + 22, 6, 6, '#fef08a');
+      px(ctx, scrX + 114, scrY + 20, 6, 6, '#67e8f9');
+    }
+
+    // Subtitles bar + subtle scanlines
+    px(ctx, scrX + 22, scrY + scrH - 12, scrW - 44, 4, 'rgba(248, 250, 252, 0.82)');
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+    for (let sy = scrY; sy < scrY + scrH; sy += 4) {
+      ctx.fillRect(scrX, sy, scrW, 1);
+    }
+    ctx.restore();
+
+    // Multi-frame Manu Chilling Sprite Sheet lounging on the sofa
+    if (chillImg) {
+      const chillCycle = time % 6.4;
+      const frameIdx =
+        chillCycle < 2.2
+          ? 0 // Relaxed lounge
+          : chillCycle < 3.6
+          ? 1 // Leaning forward excited
+          : chillCycle < 5.1
+          ? 2 // Reaching/eating popcorn
+          : chillCycle < 6.0
+          ? 0
+          : 3; // Happy blink nod
+
+      const cellW = Math.floor(chillImg.naturalWidth / 4);
+      const cellH = chillImg.naturalHeight;
+      const drawW = 166;
+      const drawH = Math.round((cellH / cellW) * drawW);
+      const seatAnchorX = 326;
+      const seatAnchorY = 408;
+
+      // Soft contact shadow on sofa cushion
+      drawShadow(ctx, seatAnchorX + drawW * 0.42, seatAnchorY - 6, 56, 8, 0.34);
+      ctx.drawImage(
+        chillImg,
+        frameIdx * cellW,
+        0,
+        cellW,
+        cellH,
+        seatAnchorX,
+        seatAnchorY - drawH,
+        drawW,
+        drawH
+      );
+    }
+
+    // Dynamic volumetric TV glow cone onto sofa, coffee table, and Manu
+    const tvGlowRgb =
+      sceneCycle === 0 ? '192, 132, 252' : sceneCycle === 1 ? '168, 85, 247' : '244, 114, 182';
+    const tvCone = ctx.createLinearGradient(scrX, scrY + 52, 410, 385);
+    tvCone.addColorStop(0, `rgba(${tvGlowRgb}, ${(0.24 * flicker).toFixed(3)})`);
+    tvCone.addColorStop(0.55, `rgba(${tvGlowRgb}, ${(0.09 * flicker).toFixed(3)})`);
+    tvCone.addColorStop(1, `rgba(${tvGlowRgb}, 0)`);
+    ctx.fillStyle = tvCone;
+    ctx.beginPath();
+    ctx.moveTo(scrX, scrY + 6);
+    ctx.lineTo(scrX, scrY + scrH - 6);
+    ctx.lineTo(395, 430);
+    ctx.lineTo(395, 290);
+    ctx.closePath();
+    ctx.fill();
+
+    // Floating dust motes in moonlight & TV beam
+    for (let d = 0; d < 12; d++) {
+      const dx = 330 + ((d * 47 + Math.sin(time * 0.8 + d) * 16) % 410);
+      const dy = 150 + ((d * 31 + Math.cos(time * 0.7 + d * 2) * 14) % 240);
+      ctx.fillStyle = `rgba(243, 232, 255, ${(0.2 + 0.18 * Math.sin(time * 2 + d)).toFixed(2)})`;
+      ctx.fillRect(Math.round(dx), Math.round(dy), 2, 2);
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  // 1. Cozy midnight bedroom wall & warm wooden floor
+  const wallGrad = ctx.createLinearGradient(0, 0, 0, 392);
+  wallGrad.addColorStop(0, '#100d1f');
+  wallGrad.addColorStop(0.55, '#191430');
+  wallGrad.addColorStop(1, '#231b3d');
+  ctx.fillStyle = wallGrad;
+  ctx.fillRect(0, 0, VIRTUAL_WIDTH, 392);
+
+  // Wall wainscoting & trim
+  px(ctx, 0, 376, VIRTUAL_WIDTH, 16, '#2f244a');
+  px(ctx, 0, 374, VIRTUAL_WIDTH, 3, '#46376b');
+
+  // Wooden floorboards
+  const floorGrad = ctx.createLinearGradient(0, 392, 0, VIRTUAL_HEIGHT);
+  floorGrad.addColorStop(0, '#36231a');
+  floorGrad.addColorStop(1, '#1d120e');
+  ctx.fillStyle = floorGrad;
+  ctx.fillRect(0, 392, VIRTUAL_WIDTH, VIRTUAL_HEIGHT - 392);
+  for (let py = 408; py < VIRTUAL_HEIGHT; py += 24) {
+    px(ctx, 0, py, VIRTUAL_WIDTH, 2, 'rgba(12, 7, 5, 0.45)');
+  }
+  for (let pxX = 48; pxX < VIRTUAL_WIDTH; pxX += 112) {
+    px(ctx, pxX, 392, 2, VIRTUAL_HEIGHT - 392, 'rgba(12, 7, 5, 0.3)');
+  }
+
+  // 2. Moonlit night window (center-left behind couch)
+  const winX = 405;
+  const winY = 66;
+  const winW = 122;
+  const winH = 148;
+  px(ctx, winX - 6, winY - 6, winW + 12, winH + 12, '#2d2346');
+  px(ctx, winX, winY, winW, winH, '#091024');
+  // Crescent moon & stars
+  px(ctx, winX + 86, winY + 24, 18, 18, '#fef08a');
+  px(ctx, winX + 82, winY + 22, 14, 14, '#091024');
+  const stars = [
+    [18, 22],
+    [42, 46],
+    [66, 18],
+    [24, 72],
+    [54, 86],
+    [98, 64],
+  ];
+  for (let i = 0; i < stars.length; i++) {
+    const twinkle = Math.sin(time * 2.5 + i * 1.4) > -0.2 ? 1 : 0.4;
+    ctx.fillStyle = `rgba(224, 242, 254, ${twinkle})`;
+    ctx.fillRect(winX + stars[i][0], winY + stars[i][1], 2, 2);
+  }
+  // Distant night treetops in window
+  px(ctx, winX, winY + 114, winW, 34, '#0d1e2b');
+  px(ctx, winX + 12, winY + 102, 28, 16, '#0f2733');
+  px(ctx, winX + 54, winY + 98, 36, 20, '#0f2733');
+  // Window crossbars
+  px(ctx, winX + winW / 2 - 2, winY, 4, winH, '#2d2346');
+  px(ctx, winX, winY + winH / 2 - 2, winW, 4, '#2d2346');
+  // Curtains
+  px(ctx, winX - 16, winY - 8, 22, winH + 24, '#4c1d95');
+  px(ctx, winX - 12, winY - 8, 6, winH + 24, '#6d28d9');
+  px(ctx, winX + winW - 6, winY - 8, 22, winH + 24, '#4c1d95');
+  px(ctx, winX + winW + 2, winY - 8, 6, winH + 24, '#6d28d9');
+
+  // Soft moonlight shaft onto floor
+  const moonShaft = ctx.createLinearGradient(winX + 40, winY + winH, winX + 140, 460);
+  moonShaft.addColorStop(0, 'rgba(186, 230, 253, 0.11)');
+  moonShaft.addColorStop(1, 'rgba(186, 230, 253, 0)');
+  ctx.fillStyle = moonShaft;
+  ctx.beginPath();
+  ctx.moveTo(winX, winY + winH);
+  ctx.lineTo(winX + winW, winY + winH);
+  ctx.lineTo(winX + winW + 105, 470);
+  ctx.lineTo(winX + 20, 470);
+  ctx.closePath();
+  ctx.fill();
+
+  // 3. Framed Anime Wall Poster ("NINJA AURA")
+  const postX = 568;
+  const postY = 80;
+  px(ctx, postX - 4, postY - 4, 88, 114, '#111827');
+  px(ctx, postX, postY, 80, 106, '#3b0764');
+  px(ctx, postX + 4, postY + 4, 72, 98, '#581c87');
+  // Stylized pixel anime ninja hero on poster
+  px(ctx, postX + 28, postY + 26, 24, 24, '#090b10');
+  px(ctx, postX + 32, postY + 34, 16, 12, '#f3ccb0');
+  px(ctx, postX + 24, postY + 50, 32, 34, '#1e1b4b');
+  px(ctx, postX + 12, postY + 42, 52, 4, '#e879f9');
+  px(ctx, postX + 14, postY + 12, 52, 7, '#facc15');
+
+  // 4. Floating Shelf with Manga & Succulent
+  px(ctx, 686, 146, 158, 9, '#5c3a28');
+  px(ctx, 698, 155, 8, 8, '#3f2619');
+  px(ctx, 824, 155, 8, 8, '#3f2619');
+  // Manga stack
+  const bookColors = ['#ef4444', '#38bdf8', '#facc15', '#a855f7', '#22c55e', '#f97316'];
+  for (let b = 0; b < bookColors.length; b++) {
+    px(ctx, 700 + b * 9, 118 + (b % 2) * 3, 7, 28 - (b % 2) * 3, bookColors[b]);
+  }
+  // Tiny potted succulent
+  px(ctx, 788, 130, 18, 16, '#c2410c');
+  px(ctx, 791, 120, 12, 10, '#22c55e');
+  px(ctx, 794, 116, 6, 6, '#4ade80');
+
+  // 5. Plush Rug under Manu & TV setup
+  px(ctx, 435, 398, 430, 68, '#2b1d3d');
+  px(ctx, 443, 404, 414, 56, '#3b2854');
+  px(ctx, 452, 412, 396, 40, '#4a3269');
+
+  // 6. Warm Side Table & Lamp (left of couch)
+  px(ctx, 406, 336, 46, 66, '#472c1e');
+  px(ctx, 402, 332, 54, 6, '#66402c');
+  // Lamp base + shade
+  px(ctx, 424, 314, 10, 18, '#d97706');
+  px(ctx, 412, 290, 34, 24, '#fef3c7');
+  px(ctx, 415, 293, 28, 18, '#fde68a');
+  const lampGlow = ctx.createRadialGradient(429, 305, 6, 429, 305, 115);
+  lampGlow.addColorStop(0, 'rgba(254, 240, 138, 0.25)');
+  lampGlow.addColorStop(0.5, 'rgba(251, 191, 36, 0.08)');
+  lampGlow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+  ctx.fillStyle = lampGlow;
+  ctx.beginPath();
+  ctx.arc(429, 305, 115, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 7. Cozy Purple Couch & Throw Pillows (where Manu lounges facing the TV)
+  const couchX = 466;
+  const couchY = 294;
+  // Backrest & cushion
+  px(ctx, couchX, couchY, 178, 92, '#312554');
+  px(ctx, couchX + 8, couchY + 6, 162, 52, '#433373');
+  // Seat cushion
+  px(ctx, couchX + 6, couchY + 56, 166, 36, '#513e8a');
+  // Armrests & wooden legs
+  px(ctx, couchX - 10, couchY + 34, 22, 62, '#3b2d66');
+  px(ctx, couchX + 166, couchY + 34, 22, 62, '#3b2d66');
+  px(ctx, couchX + 8, couchY + 96, 10, 14, '#2b1b12');
+  px(ctx, couchX + 160, couchY + 96, 10, 14, '#2b1b12');
+  // Throw pillow
+  px(ctx, couchX + 18, couchY + 34, 24, 24, '#facc15');
+  px(ctx, couchX + 22, couchY + 38, 16, 16, '#eab308');
+
+  // 8. Manu Chilling Watching Anime (yellow t-shirt, black long pants, straight black hair, light skin)
+  const bob = Math.sin(time * 2.4) * 1.2;
+  const mX = couchX + 94;
+  const mY = couchY + 56 + bob;
+  // Relaxed legs in black long pants stretched slightly toward TV
+  px(ctx, mX + 4, mY + 2, 46, 14, '#090b10');
+  px(ctx, mX + 6, mY + 4, 42, 10, '#18181b');
+  px(ctx, mX + 42, mY - 2, 10, 14, '#18181b');
+  // Yellow t-shirt torso leaned back cozily
+  px(ctx, mX - 14, mY - 34, 28, 38, '#090b10');
+  px(ctx, mX - 12, mY - 32, 24, 34, '#facc15');
+  px(ctx, mX - 12, mY - 32, 8, 34, '#eab308');
+  // Forearm holding snack / relaxing
+  px(ctx, mX + 10, mY - 22, 16, 8, '#f3ccb0');
+  // Head & straight black hair (facing right toward TV)
+  px(ctx, mX - 14, mY - 62, 26, 28, '#090b10');
+  px(ctx, mX - 8, mY - 58, 18, 22, '#f3ccb0');
+  // Straight black hair flowing down back & clean bangs
+  px(ctx, mX - 16, mY - 62, 16, 40, '#111827');
+  px(ctx, mX - 12, mY - 64, 22, 9, '#111827');
+  px(ctx, mX - 4, mY - 60, 8, 12, '#1f2937');
+  // Animated blinking / excited eyes watching TV
+  const eyeBlink = time % 4.1 > 3.92 ? 1 : 3;
+  px(ctx, mX + 3, mY - 50, 3, eyeBlink, '#111827');
+  px(ctx, mX + 4, mY - 50, 1, 1, '#c084fc');
+
+  // Snack bowl + remote + soda on low coffee table between couch & TV
+  const tblX = 636;
+  const tblY = 382;
+  px(ctx, tblX, tblY, 72, 8, '#5c3a28');
+  px(ctx, tblX + 8, tblY + 8, 6, 24, '#3f2619');
+  px(ctx, tblX + 58, tblY + 8, 6, 24, '#3f2619');
+  // Popcorn bowl
+  px(ctx, tblX + 14, tblY - 12, 22, 12, '#ef4444');
+  px(ctx, tblX + 16, tblY - 16, 18, 5, '#fef08a');
+  // Soda can
+  px(ctx, tblX + 44, tblY - 14, 10, 14, '#38bdf8');
+  px(ctx, tblX + 44, tblY - 10, 10, 3, '#f8fafc');
+
+  // 9. Retro-Modern Entertainment Stand + Glowing Animated Anime TV
+  const standX = 742;
+  const standY = 344;
+  px(ctx, standX, standY, 152, 68, '#2b1d17');
+  px(ctx, standX - 4, standY - 4, 160, 7, '#4a3126');
+  px(ctx, standX + 10, standY + 10, 62, 20, '#140e0c');
+  px(ctx, standX + 80, standY + 10, 62, 20, '#140e0c');
+
+  // TV Bezel
+  const tvX = 752;
+  const tvY = 222;
+  const tvW = 138;
+  const tvH = 112;
+  px(ctx, tvX + 48, tvY + tvH, 42, 8, '#1e293b');
+  px(ctx, tvX, tvY, tvW, tvH, '#0f172a');
+  px(ctx, tvX + 4, tvY + 4, tvW - 8, tvH - 8, '#1e293b');
+
+  // Animated Pixel Anime Episode inside TV Screen
+  const scrX = tvX + 8;
+  const scrY = tvY + 8;
+  const scrW = tvW - 16;
+  const scrH = tvH - 16;
+  const sceneCycle = Math.floor(time * 0.9) % 3;
+  const flicker = 0.86 + Math.sin(time * 17) * 0.08 + Math.cos(time * 29) * 0.06;
+
+  // TV screen sky backdrop per anime scene
+  px(
+    ctx,
+    scrX,
+    scrY,
+    scrW,
+    scrH,
+    sceneCycle === 0 ? '#2e1065' : sceneCycle === 1 ? '#1e1b4b' : '#4a044e'
+  );
+
+  // Anime action speed lines on TV
+  for (let l = 0; l < 6; l++) {
+    const lx = scrX + ((Math.floor(time * 160) + l * 28) % (scrW - 24));
+    px(ctx, lx, scrY + 10 + l * 14, 22, 2, 'rgba(244, 114, 182, 0.55)');
+  }
+
+  if (sceneCycle === 0) {
+    // Scene A: Purple aura anime hero charging energy blast
+    const pulse = Math.sin(time * 12) * 3;
+    drawPixelCircle(ctx, scrX + 78, scrY + 50, 20 + pulse, 'rgba(192, 132, 252, 0.55)');
+    drawPixelCircle(ctx, scrX + 78, scrY + 50, 10, '#f5d0fe');
+    px(ctx, scrX + 32, scrY + 34, 16, 46, '#090b10');
+    px(ctx, scrX + 35, scrY + 36, 10, 12, '#fde68a');
+    px(ctx, scrX + 33, scrY + 48, 14, 24, '#a855f7');
+  } else if (sceneCycle === 1) {
+    // Scene B: Anime katana slash flash across moonlit screen
+    drawPixelCircle(ctx, scrX + 94, scrY + 28, 14, '#fef08a');
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(scrX + 18, scrY + 76);
+    ctx.lineTo(scrX + 106, scrY + 20);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  } else {
+    // Scene C: Chibi victory sparkle closeup
+    px(ctx, scrX + 46, scrY + 26, 30, 56, '#ec4899');
+    px(ctx, scrX + 49, scrY + 30, 24, 20, '#fde68a');
+    px(ctx, scrX + 46, scrY + 24, 30, 10, '#1e1b4b');
+    px(ctx, scrX + 24, scrY + 22, 6, 6, '#fef08a');
+    px(ctx, scrX + 92, scrY + 20, 6, 6, '#67e8f9');
+  }
+
+  // Anime TV subtitles bar at bottom of screen
+  px(ctx, scrX + 18, scrY + scrH - 13, scrW - 36, 5, 'rgba(248, 250, 252, 0.85)');
+
+  // Dynamic TV glow cone illuminating Manu & the cozy living room
+  const tvGlowRgb = sceneCycle === 0 ? '192, 132, 252' : sceneCycle === 1 ? '56, 189, 248' : '244, 114, 182';
+  const tvCone = ctx.createLinearGradient(tvX, tvY + 56, couchX + 50, couchY + 40);
+  tvCone.addColorStop(0, `rgba(${tvGlowRgb}, ${(0.28 * flicker).toFixed(3)})`);
+  tvCone.addColorStop(0.55, `rgba(${tvGlowRgb}, ${(0.11 * flicker).toFixed(3)})`);
+  tvCone.addColorStop(1, `rgba(${tvGlowRgb}, 0)`);
+  ctx.fillStyle = tvCone;
+  ctx.beginPath();
+  ctx.moveTo(tvX + 6, tvY + 12);
+  ctx.lineTo(tvX + 6, tvY + tvH - 12);
+  ctx.lineTo(couchX + 40, couchY + 95);
+  ctx.lineTo(couchX + 40, couchY - 12);
+  ctx.closePath();
+  ctx.fill();
+
+  // Subtle floating dust motes in TV & moonlight
+  for (let d = 0; d < 12; d++) {
+    const dx = 430 + ((d * 47 + Math.sin(time * 0.8 + d) * 18) % 340);
+    const dy = 140 + ((d * 31 + Math.cos(time * 0.7 + d * 2) * 14) % 240);
+    ctx.fillStyle = `rgba(243, 232, 255, ${(0.22 + 0.2 * Math.sin(time * 2 + d)).toFixed(2)})`;
+    ctx.fillRect(Math.round(dx), Math.round(dy), 2, 2);
+  }
+
+  ctx.restore();
 }

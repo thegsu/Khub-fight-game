@@ -206,7 +206,13 @@ export function GameHud({
       <div className="flex items-start justify-between gap-3">
         <div className="flex-1 grid grid-cols-[1fr_auto_1fr] items-start gap-3">
           {/* Player 1 Vitality + Guard + Super Gauge */}
-          <div className="bg-[#0b1312]/90 border border-white/15 rounded-md p-2 flex items-center gap-2.5 max-w-[340px]">
+          <div
+            className={`bg-[#0b1312]/90 border rounded-md p-2 flex items-center gap-2.5 max-w-[358px] transition-colors ${
+              hud.selectedCharacter === 'M' && hud.superActiveName
+                ? 'border-purple-400/80 shadow-[0_0_16px_rgba(168,85,247,0.35)]'
+                : 'border-white/15'
+            }`}
+          >
             <CharacterPortrait charId={hud.selectedCharacter} size={40} />
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between text-[11px] font-pixel text-white">
@@ -232,7 +238,13 @@ export function GameHud({
               <div className="mt-1 flex items-center justify-between gap-2 text-[10px] font-mono-tabular">
                 <span className="text-sky-300">GUARD {hud.playerGuard}%</span>
                 <span
-                  className={hud.superReady ? 'text-amber-300 font-bold' : 'text-slate-400'}
+                  className={
+                    hud.superActiveName
+                      ? 'text-purple-300 font-bold'
+                      : hud.superReady
+                      ? 'text-amber-300 font-bold'
+                      : 'text-slate-400'
+                  }
                 >
                   {hud.superActiveName
                     ? hud.superActiveName
@@ -388,20 +400,32 @@ export function GameHud({
             disabled={!hud.superReady}
             className="relative overflow-hidden px-4 py-1.5 rounded border border-white/20 bg-[#0b1312]/95 font-pixel text-xs cursor-pointer disabled:opacity-60 whitespace-nowrap"
             style={{
-              borderColor: hud.superReady ? char.accentHex : 'rgba(255,255,255,0.15)',
-              color: hud.superReady ? '#ffffff' : '#94a3b8',
+              borderColor:
+                hud.selectedCharacter === 'M' && hud.superActiveName
+                  ? '#c084fc'
+                  : hud.superReady
+                  ? char.accentHex
+                  : 'rgba(255,255,255,0.15)',
+              color:
+                hud.selectedCharacter === 'M' && hud.superActiveName
+                  ? '#f3e8ff'
+                  : hud.superReady
+                  ? '#ffffff'
+                  : '#94a3b8',
             }}
           >
             <span
               className="absolute inset-y-0 left-0 opacity-25 transition-all duration-100"
               style={{
-                width: `${superProgress}%`,
-                backgroundColor: char.accentHex,
+                width: `${hud.selectedCharacter === 'M' && hud.superActiveName ? 100 : superProgress}%`,
+                backgroundColor:
+                  hud.selectedCharacter === 'M' && hud.superActiveName ? '#a855f7' : char.accentHex,
               }}
             />
             <span className="relative">
-              [Space] {hud.superName}
-              {!hud.superReady && !hud.superActiveName ? ` (${hud.superCooldown.toFixed(1)}s)` : ''}
+              {hud.superActiveName
+                ? hud.superActiveName
+                : `[Space] ${hud.superName}${!hud.superReady ? ` (${hud.superCooldown.toFixed(1)}s)` : ''}`}
             </span>
           </button>
         </div>

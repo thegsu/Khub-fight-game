@@ -114,9 +114,34 @@ export const CHARACTERS: Record<CharacterId, CharacterProfile> = {
     powerRating: 5,
     defenseRating: 5,
   },
+  M: {
+    id: 'M',
+    name: 'Manu',
+    traitTitle: 'Anime-Obsessed Sister',
+    traitSummary: "JISHU's goofy teenage sister—fastest reflexes & lowest base damage until Anime Awakening.",
+    superName: 'ANIME AWAKENING',
+    superSummary:
+      'Transforms into Serious Anime Form with purple aura for 10s—sharply boosts speed, attack speed & turns dashes into rapid ninja slashes.',
+    superCooldownSec: 18,
+    superSpeedLabel: 'Slow Cooldown',
+    accentHex: '#facc15',
+    jacketHex: '#facc15',
+    pantsHex: '#18181b',
+    hairHex: '#111827',
+    skinHex: '#f3ccb0',
+    maxHp: 300,
+    walkSpeed: 272,
+    dashSpeed: 590,
+    jumpForce: 645,
+    damageMult: 0.4,
+    attackSpeedMult: 1.5,
+    speedRating: 5,
+    powerRating: 1,
+    defenseRating: 2,
+  },
 };
 
-export const CHARACTER_ORDER: CharacterId[] = ['J', 'N', 'P', 'S'];
+export const CHARACTER_ORDER: CharacterId[] = ['J', 'N', 'P', 'S', 'M'];
 
 export const INTRO_CUTSCENE_BEATS: CutsceneBeat[] = [
   {
@@ -480,4 +505,11 @@ export const SUPER_CONSTANTS = {
   N_VOID_DMG_MULT: 1.45,
   P_MOON_FIXED_DMG: 145,
   S_ULTIMATE_SMASH_DMG: 220, // Highest single-hit damage among all characters
+  M_ANIME_DURATION: 10,
+  M_ANIME_MOVE_SPEED_MULT: 1.38,
+  M_ANIME_ATK_SPEED_MULT: 1.65,
+  M_ANIME_DMG_MULT: 2.4,
+  M_NINJA_DASH_SLASH_DMG: 26,
+  M_NINJA_DASH_SLASH_INTERVAL: 0.075,
+  M_NINJA_DASH_SLASH_RANGE: 112,
 };

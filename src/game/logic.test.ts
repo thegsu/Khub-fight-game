@@ -7,6 +7,7 @@ import {
   computeSuperSingleHitDamage,
   getJumpStage,
   getScaledMoveTiming,
+  resolveNinjaDashSlash,
   resolveStrike,
   resolveThrowAttempt,
 } from './logic';
@@ -189,4 +190,46 @@ test('calculateFightScore rewards victory, health, speed, and combos', () => {
     totalDamageDealt: 320,
   });
   assert.ok(winScore > loseScore);
+});
+
+test('Manu stats match fastest teen sister archetype & Anime Awakening amplifies speed, damage, and ninja dash slashes', () => {
+  const { J, M } = CHARACTERS;
+  assert.equal(M.name, 'Manu');
+  assert.equal(M.maxHp, 300);
+  assert.equal(M.damageMult, 0.4);
+  assert.ok(M.walkSpeed > J.walkSpeed);
+  assert.ok(M.dashSpeed > J.dashSpeed);
+  assert.ok(M.attackSpeedMult > J.attackSpeedMult);
+  assert.equal(M.superCooldownSec, 18);
+  assert.equal(SUPER_CONSTANTS.M_ANIME_DURATION, 10);
+
+  const baseTiming = getScaledMoveTiming(FIGHT_MOVES.hp, M.attackSpeedMult, false, false);
+  const animeTiming = getScaledMoveTiming(FIGHT_MOVES.hp, M.attackSpeedMult, false, true);
+  assert.ok(animeTiming.totalSec < baseTiming.totalSec);
+
+  const baseHit = resolveStrike({
+    attackerDamageMult: M.damageMult,
+    attackerFacing: 1,
+    moveId: 'hp',
+    defender: makeActor(),
+    animeBoost: false,
+  });
+  const animeHit = resolveStrike({
+    attackerDamageMult: M.damageMult,
+    attackerFacing: 1,
+    moveId: 'hp',
+    defender: makeActor(),
+    animeBoost: true,
+  });
+  assert.ok(animeHit.damage > baseHit.damage * 2);
+
+  const dashSlash = resolveNinjaDashSlash({
+    attackerFacing: 1,
+    defender: makeActor({ state: 'block_stand' }),
+    comboCount: 0,
+  });
+  assert.equal(dashSlash.outcome, 'hit');
+  assert.equal(dashSlash.callout, 'NINJA SLASH!');
+  assert.ok(dashSlash.damage >= 20);
+  assert.equal(dashSlash.defender.state, 'hit_light_stand');
 });

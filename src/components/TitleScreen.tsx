@@ -80,7 +80,7 @@ export function TitleScreen({
               <div
                 role="listbox"
                 aria-label="Character selection list"
-                className="absolute bottom-full left-0 right-0 mb-2 bg-[#070b10]/96 border border-white/20 rounded-md p-1.5 shadow-2xl flex flex-col gap-1"
+                className="absolute bottom-full left-0 right-0 mb-2 max-h-[54vh] overflow-y-auto bg-[#070b10]/96 border border-white/20 rounded-md p-1.5 shadow-2xl flex flex-col gap-1"
               >
                 {CHARACTER_ORDER.map((id) => {
                   const char = CHARACTERS[id];
