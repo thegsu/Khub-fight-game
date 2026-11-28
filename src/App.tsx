@@ -130,7 +130,7 @@ export default function App() {
         />
       )}
 
-      {hud.gameState !== 'playing' && hud.gameState !== 'paused' && (
+      {hud.gameState !== 'playing' && hud.gameState !== 'paused' && !(touchMode && portraitMode) && (
         <div className="fixed top-3 right-3 md:top-4 md:right-4 z-[60]">
           <FullscreenButton className="w-9 h-9 bg-[#0b1312]/88 hover:bg-[#1a2926]" />
         </div>
@@ -142,23 +142,19 @@ export default function App() {
           role="status"
           aria-live="polite"
         >
-          <div className="w-full max-w-sm rounded-xl border border-amber-300/35 bg-[#050909]/90 px-6 py-7 text-center shadow-2xl backdrop-blur-md">
-            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-xl border border-amber-300/30 bg-amber-300/10 text-amber-300">
-              <svg viewBox="0 0 48 48" className="h-10 w-10" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="5" y="13" width="25" height="22" rx="3" />
-                <path d="M15 30h5" />
-                <path d="M34 10a10 10 0 0 1 7 9" />
-                <path d="m40 8 1 11-10-2" />
-              </svg>
+          <div className="pointer-events-auto w-full max-w-sm rounded-xl border border-amber-300/45 bg-[#050909]/95 px-6 py-6 text-center shadow-2xl backdrop-blur-md">
+            <div className="mb-3 flex flex-col items-center gap-2">
+              <span className="font-pixel text-[10px] tracking-[0.2em] text-amber-200">TAP TO PLAY</span>
+              <FullscreenButton className="h-16 w-16 animate-pulse rounded-xl border-2 !border-amber-300 !bg-amber-300 !text-slate-950 shadow-[0_0_0_5px_rgba(252,211,77,0.16),0_0_28px_rgba(252,211,77,0.5)] hover:!bg-amber-200" />
             </div>
             <div className="font-pixel text-sm tracking-wider text-amber-300">
               PLAY IN LANDSCAPE
             </div>
             <p className="mt-3 text-sm leading-relaxed text-slate-100">
-              Turn your phone sideways for a wider game screen and easier controls.
+              Click this button to play the game.
             </p>
             <p className="mt-2 text-xs leading-relaxed text-slate-400">
-              You can tap the expand icon in the top-right to enter fullscreen. Supported browsers will also try to switch to landscape automatically.
+              On supported phones, this button also switches to landscape. If your phone does not rotate, turn it sideways.
             </p>
           </div>
         </div>
