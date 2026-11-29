@@ -1,6 +1,6 @@
 {
   "name": "Detour: Chapter 1",
-  "description": "A 2.5D pixel fighting game following J, N, P, and S through a jungle road ambush with full combat movesets, parries, throws, and signature Supers.",
+  "description": "A 2.5D pixel 1v1 fighting game featuring JISHU, Nikita, Pallabi, Smartabya, and Manu in Best-of-3 Jungle Highway battles with Easy, Moderate, and Hard AI modes.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

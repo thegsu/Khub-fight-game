@@ -164,8 +164,8 @@ function DirectionButton({ label, arrow, code, accent, onVirtualKey }: Direction
 export function TouchControls({ hud, onVirtualKey, onDash, onSuper }: Props) {
   const char = CHARACTERS[hud.selectedCharacter];
   const activeAccent =
-    hud.selectedCharacter === 'M' && hud.superActiveName ? '#c084fc' : char.accentHex;
-  const superReady = hud.superReady;
+    hud.selectedCharacter === 'M' && hud.playerSuperActiveName ? '#c084fc' : char.accentHex;
+  const superReady = hud.playerSuperReady;
 
   // If the controls unmount (pause, KO, round transition), make sure no virtual
   // key is left stuck down in the engine.
@@ -198,7 +198,7 @@ export function TouchControls({ hud, onVirtualKey, onDash, onSuper }: Props) {
               onPress={onSuper}
               accent={activeAccent}
               ready={superReady}
-              badge={!superReady && !hud.superActiveName ? `${Math.ceil(hud.superCooldown)}s` : null}
+              badge={!superReady && !hud.playerSuperActiveName ? `${hud.playerSuperMeter}%` : null}
             />
           </div>
 

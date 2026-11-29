@@ -680,42 +680,6 @@ export function drawCharacterSprite(
   }
 }
 
-export function drawBanditSprite(
-  ctx: CanvasRenderingContext2D,
-  opts: {
-    x: number;
-    y: number;
-    facing: 1 | -1;
-    weapon: 'wrench' | 'crowbar';
-    state: 'idle' | 'approach' | 'windup' | 'attack' | 'hurt' | 'numbed';
-    walkPhase: number;
-    hitFlash: boolean;
-    talking?: boolean;
-    time: number;
-  }
-): void {
-  const { x, y, facing, weapon, state, walkPhase, hitFlash, talking, time } = opts;
-  const sheetKey: SpriteKey = weapon === 'wrench' ? 'sheet_bandit1' : 'sheet_bandit2';
-  const targetH = 100;
-
-  let frame = FRAME_IDLE_0;
-  let bob = Math.sin(time * 2.5) * 0.55;
-  if (state === 'approach') {
-    const norm = ((walkPhase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-    const idx = Math.floor((norm / (Math.PI * 2)) * 4) % 4;
-    frame = FRAME_WALK[idx];
-    bob = idx % 2 === 1 ? 1.8 : 0;
-  } else if (talking) {
-    frame = Math.sin(time * 9.5) > -0.15 ? FRAME_TALK : FRAME_IDLE_0;
-    bob = Math.sin(time * 5.2) * 0.6;
-  }
-
-  drawSheetFrame(ctx, sheetKey, frame, x, y - bob, targetH, {
-    facing,
-    hitFlash,
-  });
-}
-
 /** Rider offsets (relative to scooter x) inside the 4-frame riding sheets, at RIDE_SHEET_HEIGHT. */
 export const RIDE_SHEET_HEIGHT = 112;
 export const RIDE_SHEET_LAYOUT: Record<
@@ -906,81 +870,6 @@ export function drawScooterWithRiders(
   ctx.restore();
 }
 
-export function drawBanditMotorbike(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  opts: {
-    hasDriver?: boolean;
-    hasSecondRider?: boolean;
-    hitFlash?: boolean;
-    facing?: 1 | -1;
-    time: number;
-  }
-): void {
-  const { hasDriver = true, hasSecondRider = true, hitFlash = false, facing = 1, time } = opts;
-  const vib = hasDriver ? Math.sin(time * 40) * 1.0 : 0;
-  const img = spriteAtlas.get('badguy_bike');
-
-  ctx.save();
-  ctx.translate(Math.round(x), Math.round(y + vib));
-  ctx.scale(facing, 1);
-
-  if (img) {
-    const targetH = 98;
-    const drawW = Math.round((img.naturalWidth / img.naturalHeight) * targetH);
-
-    // Menacing skull headlight beam & exhaust rumble smoke when chopper is running
-    if (hasDriver && !hitFlash) {
-      drawVolumetricBeam(ctx, 41, -64, 188, 78, 1.15);
-
-      for (let i = 0; i < 3; i++) {
-        const phase = (time * 1.9 + i * 0.33) % 1;
-        const exX = -68 - phase * 24;
-        const exY = -20 - phase * 10 + Math.sin(time * 5 + i) * 2;
-        const r = 3.5 + phase * 4.5;
-        ctx.fillStyle = `rgba(148, 163, 184, ${(0.28 * (1 - phase)).toFixed(2)})`;
-        ctx.beginPath();
-        ctx.ellipse(exX, exY, r, r * 0.7, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    const src: CanvasImageSource = hitFlash ? spriteAtlas.getFlashSilhouette('badguy_bike') ?? img : img;
-    ctx.drawImage(src, Math.round(-drawW / 2), -targetH, drawW, targetH);
-
-    // Chrome gleam on parked/moving chopper
-    if (!hitFlash && Math.sin(time * 3.5) > 0.5) {
-      px(ctx, -6, -46, 5, 2, '#f8fafc');
-      px(ctx, 18, -32, 4, 2, '#bae6fd');
-    }
-
-    if (hasDriver && !hitFlash) {
-      drawWheelMotion(ctx, -50, -21, 13, time, 1.15);
-      drawWheelMotion(ctx, 50, -20, 13, time, 1.15);
-    }
-
-    const bBob = hasDriver ? Math.sin(time * 28) * 0.75 : 0;
-    if (hasSecondRider) {
-      drawSheetFrame(ctx, 'sheet_bandit2', FRAME_RIDE_PASSENGER, -36, -16 + bBob, 92, {
-        tilt: 0.03,
-        hitFlash,
-      });
-    }
-    if (hasDriver) {
-      drawSheetFrame(ctx, 'sheet_bandit1', FRAME_RIDE_DRIVER, -18, -14 + bBob, 92, {
-        tilt: 0.04,
-        hitFlash,
-      });
-    }
-    ctx.restore();
-    return;
-  }
-
-  px(ctx, -56, -52, 112, 48, '#7f1d1d');
-  ctx.restore();
-}
-
 // ==================== 128-FRAME FIGHTING SPRITE RENDERER ====================
 
 function pickSeqFrame(seq: readonly number[], progress: number): number {
@@ -1118,34 +1007,89 @@ function drawGiantSmashFist(
   scale: number,
   time: number
 ): void {
-  const s = Math.max(1.2, scale);
+  const s = Math.max(1.25, scale);
+  const pulse = 0.72 + Math.sin(time * 26) * 0.28;
   ctx.save();
-  ctx.translate(Math.round(x + facing * (22 + s * 10)), Math.round(y - 66));
+  ctx.translate(Math.round(x + facing * (20 + s * 10)), Math.round(y - 72));
   ctx.scale(facing * s, s);
 
-  const pulse = 0.72 + Math.sin(time * 24) * 0.28;
-  // Wind shock rings around massive fist
-  ctx.strokeStyle = `rgba(250, 204, 21, ${pulse * 0.7})`;
-  ctx.lineWidth = 2;
+  // Outer emerald-lime atmospheric energy halo behind fist
+  const fistGlow = ctx.createRadialGradient(12, 0, 4, 12, 0, 40);
+  fistGlow.addColorStop(0, `rgba(254, 240, 138, ${(0.52 * pulse).toFixed(2)})`);
+  fistGlow.addColorStop(0.55, `rgba(132, 204, 22, ${(0.34 * pulse).toFixed(2)})`);
+  fistGlow.addColorStop(1, 'rgba(132, 204, 22, 0)');
+  ctx.fillStyle = fistGlow;
   ctx.beginPath();
-  ctx.arc(10, 0, 25 + Math.sin(time * 18) * 3, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.fillStyle = `rgba(132, 204, 22, ${pulse * 0.48})`;
-  ctx.beginPath();
-  ctx.arc(8, 0, 22, 0, Math.PI * 2);
+  ctx.arc(12, 0, 40, 0, Math.PI * 2);
   ctx.fill();
 
-  px(ctx, -10, -8, 12, 16, '#090b10');
-  px(ctx, -9, -7, 10, 14, '#84cc16');
-  px(ctx, 0, -13, 24, 26, '#090b10');
-  px(ctx, 2, -11, 20, 22, '#eeb690');
-  px(ctx, 2, -11, 20, 6, '#fef08a');
-  px(ctx, 2, 5, 20, 6, '#c6865c');
-  px(ctx, 18, -9, 3, 4, '#7c4427');
-  px(ctx, 18, -3, 3, 4, '#7c4427');
-  px(ctx, 18, 3, 3, 4, '#7c4427');
-  px(ctx, 5, 7, 11, 6, '#d99b72');
+  // Foreshortened kinetic shock-cone arcs wrapping front of the colossal fist
+  ctx.strokeStyle = `rgba(250, 204, 21, ${(0.85 * pulse).toFixed(2)})`;
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.ellipse(22, 0, 15 + Math.sin(time * 20) * 2, 27, 0, -Math.PI * 0.55, Math.PI * 0.55);
+  ctx.stroke();
+
+  ctx.strokeStyle = `rgba(163, 230, 53, ${(0.76 * pulse).toFixed(2)})`;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(28, 0, 18 + Math.cos(time * 22) * 2, 33, 0, -Math.PI * 0.48, Math.PI * 0.48);
+  ctx.stroke();
+
+  // High-velocity wind streaks trailing off the forearm
+  for (let w = 0; w < 5; w++) {
+    const wy = -14 + w * 7;
+    const len = 14 + ((time * 95 + w * 9) % 14);
+    px(
+      ctx,
+      -18 - len,
+      wy,
+      len,
+      2,
+      w % 2 === 0 ? 'rgba(254, 240, 138, 0.78)' : 'rgba(163, 230, 53, 0.7)'
+    );
+  }
+
+  // Dark silhouette outline for forearm sleeve + gauntlet cuff + sculpted fist
+  px(ctx, -17, -10, 16, 20, '#090b10'); // Forearm jacket sleeve
+  px(ctx, -4, -12, 8, 24, '#090b10'); // Glowing emerald cuff band
+  px(ctx, 2, -16, 26, 32, '#090b10'); // Main colossal fist mass
+  px(ctx, 24, -13, 6, 26, '#090b10'); // Knuckle ridge bevel
+
+  // Rolled black-slate sleeve + pulsing lime-emerald power veins
+  px(ctx, -15, -8, 12, 16, '#1e293b');
+  px(ctx, -15, -8, 12, 4, '#334155');
+  px(ctx, -13, -1, 9, 2, '#a3e635');
+
+  // Energy wristband cuff
+  px(ctx, -3, -10, 6, 20, '#65a30d');
+  px(ctx, -2, -9, 4, 18, '#bef264');
+  px(ctx, -1, -6, 2, 12, '#fef08a');
+
+  // Hand & sculpted pixel shading (top rim highlight, warm midtone, deep lower shadow)
+  px(ctx, 4, -14, 21, 28, '#e8ae86');
+  px(ctx, 4, -14, 20, 6, '#fef08a'); // Top golden impact rim highlight
+  px(ctx, 4, -8, 18, 4, '#f5cca8'); // Upper tendon highlight
+  px(ctx, 4, 7, 20, 7, '#b46b42'); // Lower shadow plane
+
+  // Articulated 4-knuckle front ridge + finger creases
+  px(ctx, 22, -13, 5, 26, '#f5cca8');
+  px(ctx, 24, -11, 4, 5, '#fef9c3');
+  px(ctx, 24, -4, 4, 5, '#fde047');
+  px(ctx, 24, 3, 4, 5, '#e8ae86');
+  px(ctx, 24, 9, 3, 4, '#c6865c');
+  px(ctx, 20, -6, 5, 2, '#7c4427');
+  px(ctx, 20, 1, 5, 2, '#7c4427');
+  px(ctx, 20, 8, 5, 2, '#7c4427');
+
+  // Tucked thumb + outer knuckle armor glint
+  px(ctx, 7, 8, 13, 8, '#090b10');
+  px(ctx, 8, 9, 11, 5, '#d99b72');
+  px(ctx, 9, 9, 8, 2, '#f5cca8');
+
+  // Crisp knuckle impact star flare
+  px(ctx, 29, -2, 8, 4, '#ffffff');
+  px(ctx, 31, -6, 3, 12, '#fef08a');
 
   ctx.restore();
 }
@@ -1155,25 +1099,36 @@ export function drawFighterSprite(
   actor: FighterActor,
   groundY: number,
   time: number,
-  superFx: ActiveSuperEffect | null
+  superFx: ActiveSuperEffect | null,
+  isMirrorMatch = false,
+  heightScale = 1
 ): void {
-  const isManuAnime = Boolean(superFx && superFx.charId === 'M' && actor.isPlayer && actor.charId === 'M');
+  const actorSide = actor.isPlayer ? 'player' : 'opponent';
+  const ownsSuper = Boolean(superFx && superFx.owner === actorSide);
+  const isManuAnime =
+    actor.charId === 'M' && (actor.animeTimer > 0 || (ownsSuper && superFx?.charId === 'M'));
   const animeSheetReady = isManuAnime && spriteAtlas.get('fight_M_anime') !== null;
-  const sheetKey: SpriteKey = actor.isPlayer
-    ? animeSheetReady
-      ? 'fight_M_anime'
-      : `fight_${actor.charId ?? 'J'}`
-    : actor.enemyKind === 'enforcer'
-    ? 'fight_bandit2'
-    : 'fight_bandit1';
+  const sheetKey: SpriteKey = animeSheetReady ? 'fight_M_anime' : (`fight_${actor.charId}` as SpriteKey);
 
   const screenY = groundY - actor.airY;
-  const targetH = actor.isPlayer ? 168 : 172;
+  const baseH = actor.charId === 'S' ? 172 : actor.charId === 'M' ? 162 : 168;
+  const targetH = Math.round(baseH * heightScale);
   const frame = selectFightFrame(actor, time);
 
   // Ground shadow shrinks slightly when airborne
-  const shadowScale = Math.max(0.45, 1 - actor.airY / 260);
-  drawShadow(ctx, actor.x, groundY + 3, 34 * shadowScale, 9 * shadowScale, 0.48 * shadowScale);
+  const shadowScale = Math.max(0.45, 1 - actor.airY / 260) * heightScale;
+  drawShadow(ctx, actor.x, groundY + 3, 34 * shadowScale, 9 * shadowScale, 0.48 * Math.min(1.2, shadowScale));
+
+  // Subtle corner ring to distinguish P1 vs CPU cleanly, especially in mirror matches
+  if (isMirrorMatch && !actor.isDead) {
+    ctx.save();
+    ctx.strokeStyle = actor.isPlayer ? 'rgba(56, 189, 248, 0.72)' : 'rgba(248, 113, 113, 0.75)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(Math.round(actor.x), groundY + 4, 34 * heightScale, 8 * heightScale, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Run dash / backdash / roll dust puffs
   if (actor.state === 'run_dash' || actor.state === 'backdash' || actor.state === 'dodge_roll') {
@@ -1192,39 +1147,150 @@ export function drawFighterSprite(
     }
   }
 
-  // JISHU's Thunder Speed multi-ghost trail
-  if (superFx && superFx.charId === 'J' && actor.isPlayer) {
+  // JISHU's Thunder Speed: multi-ghost trail + crackling cyan/gold orbiting arcs + ground static ring
+  const isJishuSuper = actor.charId === 'J' && ownsSuper && superFx?.charId === 'J';
+  if (isJishuSuper) {
     for (let g = 1; g <= 4; g++) {
-      drawSheetFrame(ctx, sheetKey, frame, actor.x - actor.facing * g * 24, screenY, targetH, {
+      drawSheetFrame(ctx, sheetKey, frame, actor.x - actor.facing * g * 22 * heightScale, screenY, targetH, {
         cols: FIGHT_SHEET_COLS,
         facing: actor.facing,
         alpha: 0.42 - g * 0.09,
       });
     }
-  }
+    ctx.save();
+    const pulse = 1 + Math.sin(time * 22) * 0.1;
+    const thGlow = ctx.createRadialGradient(actor.x, screenY - 72 * heightScale, 8, actor.x, screenY - 72 * heightScale, 72 * heightScale);
+    thGlow.addColorStop(0, 'rgba(103, 232, 249, 0.34)');
+    thGlow.addColorStop(0.6, 'rgba(56, 189, 248, 0.16)');
+    thGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = thGlow;
+    ctx.beginPath();
+    ctx.ellipse(Math.round(actor.x), Math.round(screenY - 70 * heightScale), 50 * pulse * heightScale, 76 * pulse * heightScale, 0, 0, Math.PI * 2);
+    ctx.fill();
 
-  // Nikita's Void Domain rapid-strike phantom echo
-  if (superFx && superFx.charId === 'N' && actor.isPlayer && (actor.state === 'attack' || actor.state === 'run_dash')) {
-    for (let g = 1; g <= 2; g++) {
-      drawSheetFrame(ctx, sheetKey, frame, actor.x - actor.facing * g * 18, screenY, targetH, {
-        cols: FIGHT_SHEET_COLS,
-        facing: actor.facing,
-        alpha: 0.36 - g * 0.1,
-      });
+    // Orbiting jagged electric arcs around JISHU
+    for (let a = 0; a < 3; a++) {
+      const ang = time * 9 + a * ((Math.PI * 2) / 3);
+      const ax = actor.x + Math.cos(ang) * 34 * heightScale;
+      const ay = screenY - (42 + a * 34) * heightScale;
+      ctx.strokeStyle = a % 2 === 0 ? '#67e8f9' : '#fef08a';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(ax - 12, ay - 16);
+      ctx.lineTo(ax + 6, ay - 2);
+      ctx.lineTo(ax - 8, ay + 10);
+      ctx.lineTo(ax + 10, ay + 22);
+      ctx.stroke();
     }
+    // Ground static ring
+    ctx.strokeStyle = 'rgba(103, 232, 249, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(Math.round(actor.x), groundY + 2, 46 * pulse * heightScale, 11 * heightScale, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }
 
-  // Manu's Anime Awakening purple aura flames + ninja speed afterimages
+  // Nikita's Void Domain: phantom strike echoes + swirling violet shadow flames + waist eclipse rings
+  const isNikitaVoid =
+    actor.charId === 'N' && (actor.voidBuffTimer > 0 || (ownsSuper && superFx?.charId === 'N'));
+  if (isNikitaVoid) {
+    if (actor.state === 'attack' || actor.state === 'run_dash' || actor.state === 'super_exec') {
+      for (let g = 1; g <= 2; g++) {
+        drawSheetFrame(ctx, sheetKey, frame, actor.x - actor.facing * g * 18 * heightScale, screenY, targetH, {
+          cols: FIGHT_SHEET_COLS,
+          facing: actor.facing,
+          alpha: 0.36 - g * 0.1,
+        });
+      }
+    }
+    ctx.save();
+    const vGlow = ctx.createRadialGradient(actor.x, screenY - 70 * heightScale, 8, actor.x, screenY - 70 * heightScale, 74 * heightScale);
+    vGlow.addColorStop(0, 'rgba(192, 132, 252, 0.36)');
+    vGlow.addColorStop(0.55, 'rgba(88, 28, 135, 0.25)');
+    vGlow.addColorStop(1, 'rgba(17, 24, 39, 0)');
+    ctx.fillStyle = vGlow;
+    ctx.beginPath();
+    ctx.ellipse(Math.round(actor.x), Math.round(screenY - 68 * heightScale), 48 * heightScale, 74 * heightScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Double orbiting void rings
+    for (let r = 0; r < 2; r++) {
+      ctx.strokeStyle = r === 0 ? 'rgba(192, 132, 252, 0.82)' : 'rgba(232, 121, 249, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(
+        Math.round(actor.x),
+        Math.round(screenY - (38 + r * 44) * heightScale),
+        (36 + Math.sin(time * 9 + r) * 4) * heightScale,
+        9 * heightScale,
+        r === 0 ? 0.18 : -0.18,
+        0,
+        Math.PI * 2
+      );
+      ctx.stroke();
+    }
+    // Swirling shadow-flame wisps
+    for (let w = 0; w < 5; w++) {
+      const ph = (time * 2.8 + w * 0.2) % 1;
+      const wx = actor.x + Math.sin(time * 6 + w * 1.4) * 30 * heightScale;
+      const wy = screenY - 18 * heightScale - ph * 116 * heightScale;
+      ctx.globalAlpha = Math.max(0, 0.8 * (1 - ph));
+      px(ctx, wx - 2, wy, 4, 9, w % 2 === 0 ? '#a855f7' : '#311042');
+    }
+    ctx.restore();
+  }
+
+  // Pallabi's Look At The Moon: celestial teal-silver halo behind Pallabi + crescent floor seal
+  const isPallabiMoon = actor.charId === 'P' && ownsSuper && superFx?.charId === 'P';
+  if (isPallabiMoon) {
+    ctx.save();
+    const moonPulse = 1 + Math.sin(time * 5.5) * 0.06;
+    const haloY = screenY - 82 * heightScale;
+    const haloGrad = ctx.createRadialGradient(actor.x, haloY, 12, actor.x, haloY, 72 * moonPulse * heightScale);
+    haloGrad.addColorStop(0, 'rgba(224, 242, 254, 0.36)');
+    haloGrad.addColorStop(0.55, 'rgba(45, 212, 191, 0.24)');
+    haloGrad.addColorStop(1, 'rgba(45, 212, 191, 0)');
+    ctx.fillStyle = haloGrad;
+    ctx.beginPath();
+    ctx.arc(Math.round(actor.x), Math.round(haloY), 72 * moonPulse * heightScale, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Sacred lunar halo ring behind head/shoulders
+    ctx.strokeStyle = 'rgba(153, 246, 228, 0.85)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(Math.round(actor.x), Math.round(haloY - 22 * heightScale), 34 * heightScale, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Ascending starlight motes
+    for (let m = 0; m < 6; m++) {
+      const ph = (time * 2.2 + m * 0.17) % 1;
+      const mx = actor.x + Math.cos(time * 3 + m * 1.3) * 34 * heightScale;
+      const my = screenY - 12 * heightScale - ph * 130 * heightScale;
+      ctx.globalAlpha = Math.max(0, 0.9 * (1 - ph));
+      px(ctx, mx - 1.5, my - 1.5, 3, 3, m % 2 === 0 ? '#99f6e4' : '#ffffff');
+    }
+    ctx.globalAlpha = 0.85;
+    ctx.strokeStyle = 'rgba(45, 212, 191, 0.82)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(Math.round(actor.x), groundY + 3, 46 * heightScale, 11 * heightScale, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Manu's Anime Awakening: purple aura flames, double chakra seal, sakura/blade embers & eye glint
   if (isManuAnime) {
     const dashOrAttack =
       actor.state === 'run_dash' || actor.state === 'backdash' || actor.state === 'attack';
     const ghosts = dashOrAttack ? 4 : 2;
-    const stepDist = dashOrAttack ? 20 : 10;
+    const stepDist = (dashOrAttack ? 20 : 10) * heightScale;
     for (let g = 1; g <= ghosts; g++) {
       drawSheetFrame(ctx, sheetKey, frame, actor.x - actor.facing * g * stepDist, screenY, targetH, {
         cols: FIGHT_SHEET_COLS,
         facing: actor.facing,
-        alpha: (dashOrAttack ? 0.44 : 0.22) - g * 0.075,
+        alpha: (dashOrAttack ? 0.44 : 0.24) - g * 0.075,
       });
     }
 
@@ -1232,40 +1298,64 @@ export function drawFighterSprite(
     const auraPulse = 1 + Math.sin(time * 16) * 0.1;
     const auraGrad = ctx.createRadialGradient(
       actor.x,
-      screenY - 68,
+      screenY - 68 * heightScale,
       10,
       actor.x,
-      screenY - 68,
-      64 * auraPulse
+      screenY - 68 * heightScale,
+      68 * auraPulse * heightScale
     );
-    auraGrad.addColorStop(0, 'rgba(192, 132, 252, 0.42)');
-    auraGrad.addColorStop(0.55, 'rgba(147, 51, 234, 0.26)');
+    auraGrad.addColorStop(0, 'rgba(216, 180, 254, 0.46)');
+    auraGrad.addColorStop(0.52, 'rgba(147, 51, 234, 0.28)');
     auraGrad.addColorStop(1, 'rgba(88, 28, 135, 0)');
     ctx.fillStyle = auraGrad;
     ctx.beginPath();
-    ctx.ellipse(Math.round(actor.x), Math.round(screenY - 66), 44 * auraPulse, 72 * auraPulse, 0, 0, Math.PI * 2);
+    ctx.ellipse(Math.round(actor.x), Math.round(screenY - 66 * heightScale), 48 * auraPulse * heightScale, 76 * auraPulse * heightScale, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Rising purple flame wisps around Manu
-    for (let f = 0; f < 6; f++) {
-      const phase = (time * 3.4 + f * 0.17) % 1;
-      const fx = actor.x + Math.sin(time * 7 + f * 1.9) * 26;
-      const fy = screenY - 14 - phase * 112;
-      const h = 10 + (1 - phase) * 12;
-      ctx.globalAlpha = Math.max(0, 0.78 * (1 - phase));
+    // Double purple ground chakra seal
+    ctx.strokeStyle = 'rgba(192, 132, 252, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(Math.round(actor.x), groundY + 3, 50 * auraPulse * heightScale, 12 * heightScale, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Rising purple flame wisps & blade-spark embers around Manu
+    for (let f = 0; f < 7; f++) {
+      const phase = (time * 3.4 + f * 0.15) % 1;
+      const fx = actor.x + Math.sin(time * 7 + f * 1.9) * 30 * heightScale;
+      const fy = screenY - 14 * heightScale - phase * 124 * heightScale;
+      const h = (10 + (1 - phase) * 12) * heightScale;
+      ctx.globalAlpha = Math.max(0, 0.82 * (1 - phase));
       px(ctx, fx - 2, fy, 4, h, f % 2 === 0 ? '#c084fc' : '#a855f7');
       px(ctx, fx - 1, fy + 2, 2, Math.max(2, h - 5), '#f3e8ff');
     }
     ctx.restore();
   }
 
-  // Smartabya's Ultimate Smash charge aura while rising
-  if (superFx && superFx.charId === 'S' && actor.isPlayer && !superFx.smashImpacted) {
+  // Smartabya's Ultimate Smash: concentric golden-lime tectonic aura & rising asphalt energy sparks
+  if (ownsSuper && superFx?.charId === 'S') {
     ctx.save();
-    ctx.strokeStyle = 'rgba(163, 230, 53, 0.78)';
-    ctx.lineWidth = 3;
+    const sPulse = 1 + Math.sin(time * 18) * 0.09;
+    const sGlow = ctx.createRadialGradient(actor.x, screenY - 76 * heightScale, 10, actor.x, screenY - 76 * heightScale, 74 * heightScale);
+    sGlow.addColorStop(0, 'rgba(250, 204, 21, 0.34)');
+    sGlow.addColorStop(0.55, 'rgba(132, 204, 22, 0.22)');
+    sGlow.addColorStop(1, 'rgba(132, 204, 22, 0)');
+    ctx.fillStyle = sGlow;
     ctx.beginPath();
-    ctx.ellipse(Math.round(actor.x), Math.round(screenY - 76), 40 + Math.sin(time * 24) * 6, 68, 0, 0, Math.PI * 2);
+    ctx.ellipse(Math.round(actor.x), Math.round(screenY - 74 * heightScale), 48 * sPulse * heightScale, 76 * sPulse * heightScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (!superFx.smashImpacted) {
+      ctx.strokeStyle = 'rgba(163, 230, 53, 0.82)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(Math.round(actor.x), Math.round(screenY - 76 * heightScale), (42 + Math.sin(time * 24) * 6) * heightScale, 70 * heightScale, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.82)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(Math.round(actor.x), groundY + 3, 50 * sPulse * heightScale, 12 * heightScale, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
@@ -1279,9 +1369,21 @@ export function drawFighterSprite(
     alpha,
   });
 
+  // Crimson/purple samurai eye-glint flare when Manu transforms
+  if (isManuAnime && actor.hitFlash <= 0) {
+    const eyeX = actor.x + actor.facing * 8 * heightScale;
+    const eyeY = screenY - 122 * heightScale;
+    const glint = 0.55 + 0.45 * Math.sin(time * 14);
+    ctx.save();
+    ctx.globalAlpha = glint;
+    px(ctx, eyeX - 6, eyeY - 1, 14, 2, '#e879f9');
+    px(ctx, eyeX - 2, eyeY - 2, 5, 4, '#ffffff');
+    ctx.restore();
+  }
+
   // Smartabya's Massive Growing Fist overlay during ULTIMATE SMASH
-  if (superFx && superFx.charId === 'S' && actor.isPlayer && superFx.smashFistScale > 1.05) {
-    drawGiantSmashFist(ctx, actor.x, screenY, actor.facing, superFx.smashFistScale, time);
+  if (ownsSuper && superFx?.charId === 'S' && superFx.smashFistScale > 1.05) {
+    drawGiantSmashFist(ctx, actor.x, screenY, actor.facing, superFx.smashFistScale * heightScale, time);
   }
 
   // Guard Shield Visual
@@ -1365,71 +1467,110 @@ export function renderSuperWorldFx(
   const progress = Math.max(0, Math.min(1, 1 - superFx.timer / superFx.duration));
 
   if (superFx.charId === 'N') {
-    // Nikita - VOID DOMAIN: World turns pitch black with arcane magic circle & nebula!
+    // Nikita - VOID DOMAIN: Pitch-black cosmic void + overhead eclipse black-hole + rotating rune circles + rising shards
     ctx.save();
-    ctx.fillStyle = '#030207';
+    const voidBg = ctx.createRadialGradient(player.x, groundY - 120, 40, VIRTUAL_WIDTH / 2, VIRTUAL_HEIGHT / 2, VIRTUAL_WIDTH * 0.75);
+    voidBg.addColorStop(0, '#17082a');
+    voidBg.addColorStop(0.55, '#070312');
+    voidBg.addColorStop(1, '#020105');
+    ctx.fillStyle = voidBg;
     ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
 
+    // Overhead cosmic eclipse black hole
+    const eclipseX = VIRTUAL_WIDTH * 0.5;
+    const eclipseY = 128;
+    const ecPulse = Math.sin(time * 6) * 4;
+    drawPixelCircle(ctx, eclipseX, eclipseY, 64 + ecPulse, 'rgba(168, 85, 247, 0.22)');
+    drawPixelCircle(ctx, eclipseX, eclipseY, 48, 'rgba(232, 121, 249, 0.35)');
+    drawPixelCircle(ctx, eclipseX, eclipseY, 38, '#030107');
+
     // Double arcane eclipse floor seal beneath Nikita
-    ctx.strokeStyle = 'rgba(168, 85, 247, 0.7)';
+    ctx.strokeStyle = 'rgba(168, 85, 247, 0.85)';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.ellipse(Math.round(player.x), groundY + 4, 162, 22, 0, 0, Math.PI * 2);
+    ctx.ellipse(Math.round(player.x), groundY + 4, 178, 24, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(216, 180, 254, 0.45)';
+    ctx.strokeStyle = 'rgba(232, 121, 249, 0.58)';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.ellipse(Math.round(player.x), groundY + 4, 114, 14, 0, 0, Math.PI * 2);
+    ctx.ellipse(Math.round(player.x), groundY + 4, 124, 15, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    for (let r = 0; r < 6; r++) {
-      const ang = time * 2.2 + (r * Math.PI * 2) / 6;
-      const rx = player.x + Math.cos(ang) * 138;
-      const ry = groundY + 4 + Math.sin(ang) * 18;
-      px(ctx, rx - 3, ry - 3, 6, 6, '#d8b4fe');
+    // Rotating arcane rune nodes + pulsing dark gravity pillars
+    for (let r = 0; r < 8; r++) {
+      const ang = time * 2.6 + (r * Math.PI * 2) / 8;
+      const rx = player.x + Math.cos(ang) * 150;
+      const ry = groundY + 4 + Math.sin(ang) * 20;
+      px(ctx, rx - 3, ry - 3, 6, 6, r % 2 === 0 ? '#e879f9' : '#c084fc');
     }
 
-    // Floating violet nebula motes around the domain
-    for (let i = 0; i < 24; i++) {
-      const vx = ((i * 89 + Math.floor(time * 52)) % VIRTUAL_WIDTH);
-      const vy = 60 + ((i * 53) % 360) + Math.sin(time * 4 + i) * 10;
-      px(ctx, vx, vy, 3, 3, i % 2 === 0 ? 'rgba(192, 132, 252, 0.5)' : 'rgba(126, 34, 206, 0.38)');
+    // Rising obsidian shards & floating violet nebula motes
+    for (let i = 0; i < 28; i++) {
+      const vx = (i * 89 + Math.floor(time * 52)) % VIRTUAL_WIDTH;
+      const vy = 48 + ((i * 53) % 380) + Math.sin(time * 4 + i) * 10;
+      if (i % 4 === 0) {
+        px(ctx, vx, vy, 4, 12, 'rgba(168, 85, 247, 0.48)');
+      } else {
+        px(ctx, vx, vy, 3, 3, i % 2 === 0 ? 'rgba(232, 121, 249, 0.62)' : 'rgba(126, 34, 206, 0.46)');
+      }
     }
     ctx.restore();
     return;
   }
 
   if (superFx.charId === 'J') {
-    // JISHU - THUNDER SPEED: Electric storm sky + sonic speed lines + branching sky lightning!
+    // JISHU - THUNDER SPEED: Electric storm sky + sonic speed lines + multi-fork branching lightning + shock rings
     ctx.save();
-    ctx.fillStyle = 'rgba(6, 22, 46, 0.56)';
+    ctx.fillStyle = 'rgba(6, 22, 46, 0.64)';
     ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
 
-    // Horizontal high-speed cyan streak lines
-    for (let i = 0; i < 12; i++) {
-      const ly = 54 + i * 36;
-      const lx = ((i * 190 - Math.floor(time * 950)) % (VIRTUAL_WIDTH + 240) + VIRTUAL_WIDTH + 240) % (VIRTUAL_WIDTH + 240) - 120;
-      px(ctx, lx, ly, 84, 2, i % 2 === 0 ? 'rgba(56, 189, 248, 0.55)' : 'rgba(254, 240, 138, 0.45)');
+    // High-speed cyan/gold horizontal streak lines
+    for (let i = 0; i < 14; i++) {
+      const ly = 44 + i * 32;
+      const lx =
+        ((i * 190 - Math.floor(time * 980)) % (VIRTUAL_WIDTH + 240) + VIRTUAL_WIDTH + 240) %
+          (VIRTUAL_WIDTH + 240) -
+        120;
+      px(ctx, lx, ly, 92, 2, i % 2 === 0 ? 'rgba(56, 189, 248, 0.62)' : 'rgba(254, 240, 138, 0.5)');
     }
+
+    // Electric discharge ring around caster
+    ctx.strokeStyle = 'rgba(103, 232, 249, 0.78)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(Math.round(player.x), groundY + 3, 74 + Math.sin(time * 30) * 8, 15, 0, 0, Math.PI * 2);
+    ctx.stroke();
 
     for (const e of enemies) {
       if (e.isDead) continue;
-      // Sky-to-enemy vertical jagged bolt
+      // Multi-fork sky-to-enemy vertical jagged bolt
       ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 5;
       ctx.beginPath();
       ctx.moveTo(e.x + Math.sin(time * 40) * 14, 0);
-      ctx.lineTo(e.x - 16, groundY * 0.35);
-      ctx.lineTo(e.x + 14, groundY * 0.65);
+      ctx.lineTo(e.x - 18, groundY * 0.3);
+      ctx.lineTo(e.x + 16, groundY * 0.62);
       ctx.lineTo(e.x, groundY - 56);
       ctx.stroke();
 
+      // Secondary fork branch
+      ctx.strokeStyle = '#67e8f9';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(e.x - 18, groundY * 0.3);
+      ctx.lineTo(e.x - 52, groundY * 0.52);
+      ctx.moveTo(e.x + 16, groundY * 0.62);
+      ctx.lineTo(e.x + 48, groundY * 0.8);
+      ctx.stroke();
+
       // Player-to-enemy arc
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.moveTo(player.x, groundY - 64);
       const midX = (player.x + e.x) / 2;
-      ctx.lineTo(midX - 18, groundY - 120 + Math.sin(time * 45) * 18);
+      ctx.lineTo(midX - 18, groundY - 122 + Math.sin(time * 45) * 18);
       ctx.lineTo(midX + 18, groundY - 40 + Math.cos(time * 45) * 18);
       ctx.lineTo(e.x, groundY - 64);
       ctx.stroke();
@@ -1438,10 +1579,16 @@ export function renderSuperWorldFx(
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      // Electric ground shock ring
-      ctx.strokeStyle = 'rgba(103, 232, 249, 0.72)';
+      // Double electric ground shock ring
+      ctx.strokeStyle = 'rgba(103, 232, 249, 0.85)';
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.ellipse(Math.round(e.x), groundY + 4, 42 + Math.sin(time * 28) * 6, 10, 0, 0, Math.PI * 2);
+      ctx.ellipse(Math.round(e.x), groundY + 4, 48 + Math.sin(time * 28) * 6, 12, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.68)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(Math.round(e.x), groundY + 4, 72 + Math.cos(time * 28) * 6, 16, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.restore();
@@ -1449,17 +1596,17 @@ export function renderSuperWorldFx(
   }
 
   if (superFx.charId === 'P') {
-    // Pallabi - LOOK AT THE MOON: Celestial twilight + colossal Moon + crater wave + moon pillars!
+    // Pallabi - LOOK AT THE MOON: Celestial nightfall + radiant moonlight beam shaft + double-halo Moon + lunar impact wave
     ctx.save();
-    ctx.fillStyle = 'rgba(5, 11, 28, 0.62)';
+    ctx.fillStyle = 'rgba(5, 11, 28, 0.68)';
     ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
 
     // Starlight sparkles across sky
-    for (let s = 0; s < 16; s++) {
+    for (let s = 0; s < 24; s++) {
       const sx = (s * 73 + 40) % VIRTUAL_WIDTH;
-      const sy = 26 + ((s * 41) % 210);
-      if (Math.sin(time * 7 + s) > 0) {
-        px(ctx, sx, sy, 3, 3, '#e0f2fe');
+      const sy = 20 + ((s * 41) % 240);
+      if (Math.sin(time * 7 + s) > -0.2) {
+        px(ctx, sx, sy, s % 3 === 0 ? 4 : 3, s % 3 === 0 ? 4 : 3, s % 2 === 0 ? '#e0f2fe' : '#99f6e4');
       }
     }
 
@@ -1469,11 +1616,19 @@ export function renderSuperWorldFx(
         ? aliveEnemies.reduce((acc, e) => acc + e.x, 0) / aliveEnemies.length
         : player.x + player.facing * 200;
 
-    const moonR = 78;
+    // Vertical moonlight beam shaft onto Pallabi & impact zone
+    const shaft = ctx.createLinearGradient(targetX, 0, targetX, groundY);
+    shaft.addColorStop(0, 'rgba(153, 246, 228, 0.28)');
+    shaft.addColorStop(1, 'rgba(45, 212, 191, 0.06)');
+    ctx.fillStyle = shaft;
+    ctx.fillRect(Math.round(targetX - 78), 0, 156, groundY);
+
+    const moonR = 80;
     const moonY = superFx.moonY;
     // Celestial comet tail behind falling Moon
-    px(ctx, targetX - 46, Math.max(0, moonY - 180), 92, 160, 'rgba(45, 212, 191, 0.14)');
-    drawPixelCircle(ctx, targetX, moonY, moonR + 16, 'rgba(45, 212, 191, 0.25)');
+    px(ctx, targetX - 52, Math.max(0, moonY - 210), 104, 190, 'rgba(45, 212, 191, 0.16)');
+    drawPixelCircle(ctx, targetX, moonY, moonR + 22, 'rgba(45, 212, 191, 0.18)');
+    drawPixelCircle(ctx, targetX, moonY, moonR + 12, 'rgba(153, 246, 228, 0.34)');
     drawPixelCircle(ctx, targetX, moonY, moonR, '#cbd5e1');
     drawPixelCircle(ctx, targetX - 6, moonY - 6, moonR - 10, '#f8fafc');
     drawPixelCircle(ctx, targetX - 24, moonY - 18, 16, '#94a3b8');
@@ -1481,43 +1636,143 @@ export function renderSuperWorldFx(
     drawPixelCircle(ctx, targetX + 10, moonY - 30, 10, '#cbd5e1');
 
     if (superFx.moonImpacted) {
-      const waveW = 90 + progress * 350;
-      px(ctx, targetX - waveW, groundY - 12, waveW * 2, 14, 'rgba(45, 212, 191, 0.78)');
-      px(ctx, targetX - waveW * 0.75, groundY - 26, waveW * 1.5, 10, '#f8fafc');
+      const waveW = 90 + progress * 360;
+      px(ctx, targetX - waveW, groundY - 12, waveW * 2, 14, 'rgba(45, 212, 191, 0.85)');
+      px(ctx, targetX - waveW * 0.75, groundY - 28, waveW * 1.5, 10, '#f8fafc');
+      // Expanding concentric lunar rings
+      ctx.strokeStyle = 'rgba(153, 246, 228, 0.78)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(Math.round(targetX), groundY + 4, waveW * 0.85, 20, 0, 0, Math.PI * 2);
+      ctx.stroke();
       // Twin celestial lunar pillars
-      px(ctx, targetX - waveW * 0.48 - 14, groundY - 150, 28, 150, 'rgba(153, 246, 228, 0.5)');
-      px(ctx, targetX + waveW * 0.48 - 14, groundY - 150, 28, 150, 'rgba(153, 246, 228, 0.5)');
+      px(ctx, targetX - waveW * 0.48 - 16, groundY - 175, 32, 175, 'rgba(153, 246, 228, 0.56)');
+      px(ctx, targetX + waveW * 0.48 - 16, groundY - 175, 32, 175, 'rgba(153, 246, 228, 0.56)');
     }
     ctx.restore();
     return;
   }
 
   if (superFx.charId === 'S') {
-    // Smartabya - ULTIMATE SMASH: Swirling charge vortex + towering tectonic energy pillars!
+    // Smartabya - ULTIMATE SMASH: Spiral wind-pressure coil & target zone -> Hemispherical sonic dome, tectonic fissures & emerald-gold energy geysers
     ctx.save();
+    const impactX = player.x + player.facing * 50;
+
     if (!superFx.smashImpacted) {
-      ctx.fillStyle = 'rgba(14, 24, 10, 0.34)';
+      const chargeGlow = ctx.createRadialGradient(
+        player.x,
+        groundY - player.airY - 70,
+        24,
+        VIRTUAL_WIDTH / 2,
+        VIRTUAL_HEIGHT / 2,
+        VIRTUAL_WIDTH * 0.68
+      );
+      chargeGlow.addColorStop(0, 'rgba(38, 62, 16, 0.25)');
+      chargeGlow.addColorStop(1, 'rgba(7, 14, 6, 0.62)');
+      ctx.fillStyle = chargeGlow;
       ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
-    } else {
-      const spread = 60 + (1 - superFx.timer / 0.65) * 270;
-      for (let side = -1; side <= 1; side += 2) {
-        const pxX = player.x + player.facing * 52 + side * spread * 0.46;
-        px(ctx, pxX - 22, groundY - 120, 44, 120, 'rgba(132, 204, 22, 0.68)');
-        px(ctx, pxX - 11, groundY - 156, 22, 156, 'rgba(254, 240, 138, 0.85)');
+
+      // Rising wind-pressure vortex ribbons coiling around Smartabya
+      for (let v = 0; v < 10; v++) {
+        const ang = time * 10 + (v * Math.PI * 2) / 10;
+        const r = 108 - ((progress * 140 + v * 9) % 76);
+        const vx = player.x + Math.cos(ang) * r;
+        const vy = groundY - player.airY - 72 + Math.sin(ang) * r * 0.56;
+        px(ctx, vx - 4, vy - 2, 8, 4, v % 2 === 0 ? '#a3e635' : '#fef08a');
       }
-      ctx.strokeStyle = '#facc15';
+
+      // Ground smash target ring telegraph below impact zone
+      const ringPulse = 1 + Math.sin(time * 24) * 0.08;
+      ctx.strokeStyle = 'rgba(163, 230, 53, 0.78)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(Math.round(impactX), groundY + 3, 86 * ringPulse, 16, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.6)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(Math.round(impactX), groundY + 3, 46 * ringPulse, 9, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      const impNorm = Math.max(0, Math.min(1, 1 - superFx.timer / 0.66));
+      const domeR = 54 + impNorm * 225;
+      const fade = Math.max(0, 1 - impNorm * 0.78);
+
+      // Dramatic olive-emerald flash backdrop
+      ctx.fillStyle = `rgba(12, 22, 8, ${(0.5 * fade).toFixed(2)})`;
+      ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+
+      // Expanding hemispherical sonic shockwave dome
+      const domeGrad = ctx.createRadialGradient(impactX, groundY, 12, impactX, groundY, domeR);
+      domeGrad.addColorStop(0, `rgba(254, 249, 195, ${(0.55 * fade).toFixed(2)})`);
+      domeGrad.addColorStop(0.5, `rgba(163, 230, 53, ${(0.34 * fade).toFixed(2)})`);
+      domeGrad.addColorStop(0.86, `rgba(250, 204, 21, ${(0.42 * fade).toFixed(2)})`);
+      domeGrad.addColorStop(1, 'rgba(132, 204, 22, 0)');
+      ctx.fillStyle = domeGrad;
+      ctx.beginPath();
+      ctx.arc(Math.round(impactX), groundY + 4, domeR, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(254, 240, 138, ${(0.9 * fade).toFixed(2)})`;
       ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.ellipse(Math.round(player.x + player.facing * 45), groundY + 2, 90 + spread * 0.45, 16, 0, 0, Math.PI * 2);
+      ctx.arc(Math.round(impactX), groundY + 4, domeR, Math.PI, 0);
       ctx.stroke();
-      px(ctx, player.x + player.facing * 45 - 105, groundY - 10, 210, 12, '#facc15');
+
+      // Radiant ground core & jagged golden-lime seismic fissure beams
+      px(ctx, impactX - 135, groundY - 8, 270, 12, `rgba(250, 204, 21, ${(0.85 * fade).toFixed(2)})`);
+      px(ctx, impactX - 88, groundY - 4, 176, 6, `rgba(255, 255, 255, ${(0.9 * fade).toFixed(2)})`);
+
+      ctx.strokeStyle = `rgba(190, 242, 100, ${(0.9 * fade).toFixed(2)})`;
+      ctx.lineWidth = 3;
+      for (let f = -2; f <= 2; f++) {
+        if (f === 0) continue;
+        const fxEnd = impactX + f * (58 + impNorm * 65);
+        const fyEnd = groundY - 62 - Math.abs(f) * 28 - impNorm * 52;
+        ctx.beginPath();
+        ctx.moveTo(impactX + f * 14, groundY);
+        ctx.lineTo(impactX + f * 34, groundY - 26);
+        ctx.lineTo(fxEnd, fyEnd);
+        ctx.stroke();
+      }
+
+      // Twin seismic emerald-gold energy geyser pillars
+      const spread = 56 + impNorm * 235;
+      for (let side = -1; side <= 1; side += 2) {
+        const pxX = impactX + side * spread * 0.44;
+        const pH = (165 + Math.sin(time * 24) * 14) * fade + 36;
+        px(ctx, pxX - 24, groundY - pH, 48, pH, `rgba(132, 204, 22, ${(0.64 * fade).toFixed(2)})`);
+        px(ctx, pxX - 12, groundY - pH - 28, 24, pH + 28, `rgba(254, 240, 138, ${(0.85 * fade).toFixed(2)})`);
+        px(ctx, pxX - 4, groundY - pH - 36, 8, pH + 36, `rgba(255, 255, 255, ${(0.9 * fade).toFixed(2)})`);
+      }
+
+      // Multi-ring asphalt shockwaves + flying debris chunks
+      ctx.strokeStyle = `rgba(250, 204, 21, ${(0.9 * fade).toFixed(2)})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(Math.round(impactX), groundY + 3, 76 + spread * 0.56, 18, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(163, 230, 53, ${(0.72 * fade).toFixed(2)})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(Math.round(impactX), groundY + 3, 120 + spread * 0.72, 24, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      for (let c = 0; c < 10; c++) {
+        const dir = c % 2 === 0 ? 1 : -1;
+        const cx = impactX + dir * (24 + c * 16 + impNorm * 125);
+        const arcY = groundY - Math.sin(Math.min(1, impNorm * 1.1) * Math.PI) * (75 + (c % 4) * 28);
+        px(ctx, cx - 4, arcY - 4, 8, 7, c % 3 === 0 ? '#a3e635' : '#475569');
+        px(ctx, cx - 2, arcY - 3, 4, 3, '#fef08a');
+      }
     }
     ctx.restore();
     return;
   }
 
   if (superFx.charId === 'M') {
-    // Manu - ANIME AWAKENING: Dramatic purple chakra surge, speed-lines & 10s aura field
+    // Manu - ANIME AWAKENING: Dramatic purple chakra surge, cross-slash burst, crescent aura & speed-lines
     const elapsed = superFx.duration - superFx.timer;
     ctx.save();
 
@@ -1530,49 +1785,56 @@ export function renderSuperWorldFx(
       VIRTUAL_HEIGHT / 2,
       VIRTUAL_WIDTH * 0.65
     );
-    vig.addColorStop(0, 'rgba(88, 28, 135, 0.08)');
-    vig.addColorStop(1, 'rgba(18, 6, 36, 0.56)');
+    vig.addColorStop(0, 'rgba(88, 28, 135, 0.12)');
+    vig.addColorStop(1, 'rgba(18, 6, 36, 0.62)');
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
 
-    // Initial dramatic burst pillar & flash on activation
-    if (elapsed < 0.48) {
-      const burstRatio = 1 - elapsed / 0.48;
-      ctx.fillStyle = `rgba(216, 180, 254, ${(burstRatio * 0.34).toFixed(3)})`;
+    // Initial dramatic burst pillar, cross-slash & flash on activation
+    if (elapsed < 0.54) {
+      const burstRatio = 1 - elapsed / 0.54;
+      ctx.fillStyle = `rgba(216, 180, 254, ${(burstRatio * 0.38).toFixed(3)})`;
       ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
-      const beamW = 34 + (1 - burstRatio) * 68;
-      px(ctx, player.x - beamW / 2, 0, beamW, groundY + 8, `rgba(168, 85, 247, ${(burstRatio * 0.65).toFixed(2)})`);
-      px(ctx, player.x - beamW * 0.25, 0, beamW * 0.5, groundY + 8, `rgba(250, 245, 255, ${(burstRatio * 0.78).toFixed(2)})`);
+      const beamW = 38 + (1 - burstRatio) * 76;
+      px(ctx, player.x - beamW / 2, 0, beamW, groundY + 8, `rgba(168, 85, 247, ${(burstRatio * 0.7).toFixed(2)})`);
+      px(ctx, player.x - beamW * 0.25, 0, beamW * 0.5, groundY + 8, `rgba(250, 245, 255, ${(burstRatio * 0.85).toFixed(2)})`);
+      // Cross-slash X flare across Manu
       ctx.strokeStyle = `rgba(232, 121, 249, ${burstRatio.toFixed(2)})`;
       ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.ellipse(Math.round(player.x), groundY + 2, 48 + (1 - burstRatio) * 210, 18 + (1 - burstRatio) * 28, 0, 0, Math.PI * 2);
+      ctx.moveTo(player.x - 110, groundY - 155);
+      ctx.lineTo(player.x + 110, groundY - 10);
+      ctx.moveTo(player.x + 110, groundY - 155);
+      ctx.lineTo(player.x - 110, groundY - 10);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(Math.round(player.x), groundY + 2, 52 + (1 - burstRatio) * 230, 20 + (1 - burstRatio) * 30, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
 
     // Manga / anime horizontal speed lines along top & bottom edges
-    for (let i = 0; i < 10; i++) {
-      const ly = i < 5 ? 58 + i * 18 : groundY + 26 + (i - 5) * 14;
+    for (let i = 0; i < 12; i++) {
+      const ly = i < 6 ? 50 + i * 16 : groundY + 22 + (i - 6) * 14;
       const lx =
-        ((i * 195 - Math.floor(time * 920)) % (VIRTUAL_WIDTH + 220) + VIRTUAL_WIDTH + 220) %
+        ((i * 195 - Math.floor(time * 940)) % (VIRTUAL_WIDTH + 220) + VIRTUAL_WIDTH + 220) %
           (VIRTUAL_WIDTH + 220) -
         110;
-      px(ctx, lx, ly, 72 + (i % 3) * 24, 2, i % 2 === 0 ? 'rgba(192, 132, 252, 0.42)' : 'rgba(245, 208, 254, 0.32)');
+      px(ctx, lx, ly, 78 + (i % 3) * 26, 2, i % 2 === 0 ? 'rgba(192, 132, 252, 0.48)' : 'rgba(245, 208, 254, 0.36)');
     }
 
-    // Pulsing purple chakra ring under Manu's feet
+    // Pulsing double purple chakra ring under Manu's feet
     const ringPulse = 1 + Math.sin(time * 12) * 0.08;
-    ctx.strokeStyle = 'rgba(192, 132, 252, 0.8)';
+    ctx.strokeStyle = 'rgba(192, 132, 252, 0.86)';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.ellipse(Math.round(player.x), groundY + 3, 58 * ringPulse, 13 * ringPulse, 0, 0, Math.PI * 2);
+    ctx.ellipse(Math.round(player.x), groundY + 3, 62 * ringPulse, 14 * ringPulse, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Floating violet energy sparks
-    for (let i = 0; i < 14; i++) {
-      const sx = ((i * 83 + Math.floor(time * 70)) % VIRTUAL_WIDTH);
-      const sy = 80 + ((i * 59) % 330) + Math.sin(time * 5 + i) * 9;
-      px(ctx, sx, sy, 3, 3, i % 3 === 0 ? 'rgba(250, 204, 21, 0.55)' : 'rgba(192, 132, 252, 0.65)');
+    // Floating violet energy sparks & sakura petals
+    for (let i = 0; i < 16; i++) {
+      const sx = (i * 83 + Math.floor(time * 74)) % VIRTUAL_WIDTH;
+      const sy = 76 + ((i * 59) % 340) + Math.sin(time * 5 + i) * 9;
+      px(ctx, sx, sy, 3, 3, i % 3 === 0 ? 'rgba(250, 204, 21, 0.62)' : 'rgba(232, 121, 249, 0.72)');
     }
 
     ctx.restore();
@@ -2007,6 +2269,308 @@ export function renderTitleHomeAnimeScene(ctx: CanvasRenderingContext2D, time: n
     ctx.fillStyle = `rgba(243, 232, 255, ${(0.22 + 0.2 * Math.sin(time * 2 + d)).toFixed(2)})`;
     ctx.fillRect(Math.round(dx), Math.round(dy), 2, 2);
   }
+
+  ctx.restore();
+}
+
+// ==================== SPLIT-SCREEN VS CHARACTER SHOWCASE ====================
+
+interface SoftBackdropTheme {
+  skyTop: string;
+  skyMid: string;
+  skyHorizon: string;
+  floorTop: string;
+  floorBottom: string;
+  haloRgb: string;
+  moteColor: string;
+  horizonLine: string;
+}
+
+const SOFT_FIGHTER_THEMES: Record<CharacterId, SoftBackdropTheme> = {
+  J: {
+    skyTop: '#0b1729',
+    skyMid: '#132a46',
+    skyHorizon: '#1c3e61',
+    floorTop: '#162c46',
+    floorBottom: '#0b1524',
+    haloRgb: '56, 189, 248',
+    moteColor: 'rgba(186, 230, 253, 0.55)',
+    horizonLine: 'rgba(125, 211, 252, 0.28)',
+  },
+  N: {
+    skyTop: '#140e26',
+    skyMid: '#231740',
+    skyHorizon: '#312056',
+    floorTop: '#23183d',
+    floorBottom: '#110b21',
+    haloRgb: '168, 85, 247',
+    moteColor: 'rgba(233, 213, 255, 0.5)',
+    horizonLine: 'rgba(192, 132, 252, 0.28)',
+  },
+  P: {
+    skyTop: '#091a1d',
+    skyMid: '#102e33',
+    skyHorizon: '#174247',
+    floorTop: '#123136',
+    floorBottom: '#08181b',
+    haloRgb: '45, 212, 191',
+    moteColor: 'rgba(153, 246, 228, 0.52)',
+    horizonLine: 'rgba(94, 234, 212, 0.28)',
+  },
+  S: {
+    skyTop: '#0f1b0e',
+    skyMid: '#1a2f17',
+    skyHorizon: '#254220',
+    floorTop: '#1c3019',
+    floorBottom: '#0d170c',
+    haloRgb: '132, 204, 22',
+    moteColor: 'rgba(217, 249, 157, 0.5)',
+    horizonLine: 'rgba(163, 230, 53, 0.26)',
+  },
+  M: {
+    skyTop: '#1c160c',
+    skyMid: '#2e2312',
+    skyHorizon: '#423118',
+    floorTop: '#2c2214',
+    floorBottom: '#151009',
+    haloRgb: '250, 204, 21',
+    moteColor: 'rgba(254, 240, 138, 0.52)',
+    horizonLine: 'rgba(250, 204, 21, 0.28)',
+  },
+};
+
+function drawSoftFighterBackdrop(
+  ctx: CanvasRenderingContext2D,
+  charId: CharacterId,
+  box: [number, number, number, number],
+  poseX: number,
+  groundY: number,
+  time: number
+): void {
+  const [bx, by, bw, bh] = box;
+  const theme = SOFT_FIGHTER_THEMES[charId];
+  const horizonY = groundY - 38;
+
+  // 1. Smooth soft color-matched twilight sky gradient
+  const skyGrad = ctx.createLinearGradient(0, by, 0, horizonY);
+  skyGrad.addColorStop(0, theme.skyTop);
+  skyGrad.addColorStop(0.55, theme.skyMid);
+  skyGrad.addColorStop(1, theme.skyHorizon);
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(bx, by, bw, horizonY - by + 2);
+
+  // 2. Soft subtle silhouette hills / mist band in the background (calm & non-destructive)
+  ctx.fillStyle = `rgba(${theme.haloRgb}, 0.08)`;
+  ctx.beginPath();
+  ctx.moveTo(bx, horizonY);
+  ctx.quadraticCurveTo(bx + bw * 0.25, horizonY - 46, bx + bw * 0.52, horizonY - 14);
+  ctx.quadraticCurveTo(bx + bw * 0.78, horizonY - 52, bx + bw, horizonY - 18);
+  ctx.lineTo(bx + bw, horizonY + 4);
+  ctx.lineTo(bx, horizonY + 4);
+  ctx.closePath();
+  ctx.fill();
+
+  // Gentle serene luminous moon highlight for Pallabi
+  if (charId === 'P') {
+    const mx = poseX + 42;
+    const my = 112;
+    const moonHalo = ctx.createRadialGradient(mx, my, 8, mx, my, 68);
+    moonHalo.addColorStop(0, 'rgba(153, 246, 228, 0.28)');
+    moonHalo.addColorStop(1, 'rgba(45, 212, 191, 0)');
+    ctx.fillStyle = moonHalo;
+    ctx.beginPath();
+    ctx.arc(mx, my, 68, 0, Math.PI * 2);
+    ctx.fill();
+    drawPixelCircle(ctx, mx, my, 20, 'rgba(153, 246, 228, 0.45)');
+    drawPixelCircle(ctx, mx - 2, my - 2, 15, 'rgba(224, 252, 246, 0.78)');
+  }
+
+  // 3. Soft radial color-matched halo centered behind the standing fighter
+  const pulse = 1 + Math.sin(time * 1.8 + poseX * 0.01) * 0.04;
+  const centerGlow = ctx.createRadialGradient(poseX, groundY - 92, 14, poseX, groundY - 92, 195 * pulse);
+  centerGlow.addColorStop(0, `rgba(${theme.haloRgb}, 0.34)`);
+  centerGlow.addColorStop(0.5, `rgba(${theme.haloRgb}, 0.13)`);
+  centerGlow.addColorStop(1, `rgba(${theme.haloRgb}, 0)`);
+  ctx.fillStyle = centerGlow;
+  ctx.beginPath();
+  ctx.arc(poseX, groundY - 92, 195 * pulse, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 4. Clean smooth studio floor + soft horizon highlight
+  const floorGrad = ctx.createLinearGradient(0, horizonY, 0, by + bh);
+  floorGrad.addColorStop(0, theme.floorTop);
+  floorGrad.addColorStop(1, theme.floorBottom);
+  ctx.fillStyle = floorGrad;
+  ctx.fillRect(bx, horizonY, bw, by + bh - horizonY);
+  px(ctx, bx, horizonY, bw, 2, theme.horizonLine);
+
+  // 5. Calm, sparse drifting ambient motes (no destruction, no sparks/cracks)
+  for (let i = 0; i < 8; i++) {
+    const phase = (time * 0.22 + i * 0.13) % 1;
+    const mx = poseX + Math.sin(time * 0.85 + i * 1.9) * 125 + ((i % 3) - 1) * 38;
+    const my = groundY - 26 - phase * 220;
+    ctx.save();
+    ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.65;
+    px(ctx, mx, my, 3, 3, theme.moteColor);
+    ctx.restore();
+  }
+}
+
+function makeShowcaseActor(charId: CharacterId, isPlayer: boolean, x: number, time: number): FighterActor {
+  const prof = CHARACTERS[charId];
+  const facing: 1 | -1 = isPlayer ? 1 : -1;
+  return {
+    id: isPlayer ? 'showcase_p1' : 'showcase_cpu',
+    name: prof.name,
+    isPlayer,
+    charId,
+    x,
+    airY: 0,
+    vx: 0,
+    vy: 0,
+    facing,
+    hp: prof.maxHp,
+    trailingHp: prof.maxHp,
+    maxHp: prof.maxHp,
+    guardMeter: 100,
+    dizzyMeter: 0,
+    superMeter: 0,
+    state: 'idle',
+    stateTimer: 0,
+    stateDuration: 0,
+    jumpStage: 'landing',
+    activeMove: null,
+    moveHitConnected: false,
+    moveCancelable: false,
+    hitFlash: 0,
+    animTime: time,
+    walkCycle: 0,
+    invulnTimer: 0,
+    parryWindowTimer: 0,
+    voidStunTimer: 0,
+    voidBuffTimer: 0,
+    animeTimer: 0,
+    aiThinkTimer: 0,
+    aiBurstCooldown: 0,
+    aiJumpCooldown: 0,
+    comboHitsTaken: 0,
+    isDead: false,
+  };
+}
+
+export function renderSplitVsTitleScreen(
+  ctx: CanvasRenderingContext2D,
+  opts: {
+    leftChar: CharacterId;
+    rightChar: CharacterId;
+    leftFadeAlpha: number;
+    rightFadeAlpha: number;
+    time: number;
+  }
+): void {
+  const { leftChar, rightChar, leftFadeAlpha, rightFadeAlpha, time } = opts;
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+
+  // Clean diagonal VS split line across 960x540
+  const seamPts: ReadonlyArray<[number, number]> = [
+    [494, 0],
+    [452, 240],
+    [508, 280],
+    [466, VIRTUAL_HEIGHT],
+  ];
+
+  const sides: Array<{
+    side: 'left' | 'right';
+    charId: CharacterId;
+    poseX: number;
+    groundY: number;
+    fadeAlpha: number;
+    box: [number, number, number, number];
+    poly: ReadonlyArray<[number, number]>;
+  }> = [
+    {
+      side: 'left',
+      charId: leftChar,
+      poseX: 252,
+      groundY: 368,
+      fadeAlpha: leftFadeAlpha,
+      box: [0, 0, 520, VIRTUAL_HEIGHT],
+      poly: [[0, 0], ...seamPts, [0, VIRTUAL_HEIGHT]],
+    },
+    {
+      side: 'right',
+      charId: rightChar,
+      poseX: 708,
+      groundY: 368,
+      fadeAlpha: rightFadeAlpha,
+      box: [440, 0, 520, VIRTUAL_HEIGHT],
+      poly: [seamPts[0], [VIRTUAL_WIDTH, 0], [VIRTUAL_WIDTH, VIRTUAL_HEIGHT], seamPts[3], seamPts[2], seamPts[1]],
+    },
+  ];
+
+  for (const s of sides) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(s.poly[0][0], s.poly[0][1]);
+    for (let i = 1; i < s.poly.length; i++) {
+      ctx.lineTo(s.poly[i][0], s.poly[i][1]);
+    }
+    ctx.closePath();
+    ctx.clip();
+
+    // 1. Soft, color-matched, non-destructive character backdrop
+    drawSoftFighterBackdrop(ctx, s.charId, s.box, s.poseX, s.groundY, time);
+
+    // 2. Normal idle standing pose (never Super form or Super aura)
+    const showcaseActor = makeShowcaseActor(s.charId, s.side === 'left', s.poseX, time);
+    drawActorSpotlight(ctx, showcaseActor, s.groundY, time, false, false);
+    drawFighterSprite(
+      ctx,
+      showcaseActor,
+      s.groundY,
+      time,
+      null,
+      false,
+      s.charId === 'S' ? 1.18 : 1.24
+    );
+
+    // Subtle bottom contrast scrim behind selector cards
+    const botScrim = ctx.createLinearGradient(0, VIRTUAL_HEIGHT - 190, 0, VIRTUAL_HEIGHT);
+    botScrim.addColorStop(0, 'rgba(4, 7, 14, 0)');
+    botScrim.addColorStop(1, 'rgba(4, 7, 14, 0.72)');
+    ctx.fillStyle = botScrim;
+    ctx.fillRect(s.box[0], VIRTUAL_HEIGHT - 190, s.box[2], 190);
+
+    // 3. Independent per-side fade-in/out overlay when switching fighters
+    if (s.fadeAlpha > 0.005) {
+      ctx.fillStyle = `rgba(6, 10, 16, ${Math.min(1, s.fadeAlpha).toFixed(3)})`;
+      ctx.fillRect(s.box[0], s.box[1], s.box[2], s.box[3]);
+    }
+
+    ctx.restore();
+  }
+
+  // Clean crisp pixel split seam
+  ctx.save();
+  ctx.lineJoin = 'miter';
+  ctx.lineCap = 'square';
+
+  ctx.strokeStyle = '#05070c';
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.moveTo(seamPts[0][0], seamPts[0][1]);
+  for (let i = 1; i < seamPts.length; i++) ctx.lineTo(seamPts[i][0], seamPts[i][1]);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  ctx.strokeStyle = '#fef9c3';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.restore();
 
   ctx.restore();
 }

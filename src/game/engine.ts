@@ -5,10 +5,11 @@ import {
   ARENA_RIGHT_BOUND,
   CHARACTERS,
   CHARACTER_ORDER,
-  ENEMY_CONFIGS,
+  DIFFICULTY_PROFILES,
   FIGHT_MOVES,
-  INTRO_CUTSCENE_BEATS,
   MATCH_TIME_LIMIT_SEC,
+  METER_GAIN,
+  ROUNDS_TO_WIN,
   ROAD_BOTTOM,
   ROAD_TOP,
   SUPER_CONSTANTS,
@@ -18,41 +19,39 @@ import {
 import {
   calculateFightScore,
   clamp,
+  evaluateMatchAfterRound,
+  gainSuperMeter,
   getJumpStage,
   getScaledMoveTiming,
   resolveNinjaDashSlash,
+  resolveRoundWinner,
   resolveStrike,
   resolveThrowAttempt,
 } from './logic';
 import {
   drawActorSpotlight,
-  drawBanditMotorbike,
-  drawBanditSprite,
-  drawCharacterSprite,
   drawDamagePopups,
   drawFighterSprite,
   drawGroundDecals,
   drawMoveSlashEffects,
-  drawRideSheet,
-  drawScooterWithRiders,
-  RIDE_SHEET_LAYOUT,
   drawShadow,
   renderArenaEnvironmentDetails,
+  renderSplitVsTitleScreen,
   renderSuperWorldFx,
-  renderTitleHomeAnimeScene,
 } from './pixelSprites';
 import { spriteAtlas } from './spriteAtlas';
 import type {
   ActiveSuperEffect,
-  ChapterPhase,
   CharacterId,
   DamagePopup,
+  DifficultyMode,
   FighterActor,
   FighterMoveId,
   GameState,
   GroundDecal,
   HudSnapshot,
   MoveSlashFx,
+  RoundPhase,
 } from './types';
 
 interface Particle {
@@ -69,26 +68,9 @@ interface Particle {
 
 const GRAVITY = 1580;
 
-const TITLE_CAMERA_TARGETS: Record<CharacterId, { x: number; y: number; zoom: number }> = {
-  J: { x: 531, y: 262, zoom: 1.24 },
-  N: { x: 508, y: 260, zoom: 1.24 },
-  P: { x: 641, y: 278, zoom: 1.22 },
-  S: { x: 672, y: 280, zoom: 1.22 },
-  M: { x: 480, y: 270, zoom: 1.0 },
-};
-
 function smoothstep(t: number): number {
   const c = clamp(t, 0, 1);
   return c * c * (3 - 2 * c);
-}
-
-function easeOutCubic(t: number): number {
-  const c = clamp(t, 0, 1);
-  return 1 - Math.pow(1 - c, 3);
-}
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * clamp(t, 0, 1);
 }
 
 export class DetourGameEngine {
@@ -108,55 +90,49 @@ export class DetourGameEngine {
 
   // Core state machine
   private gameState: GameState = 'title';
-  private phase: ChapterPhase = 'cutscene_intro';
+  private roundPhase: RoundPhase = 'round_intro';
   private selectedCharacter: CharacterId = 'J';
+  private opponentCharacter: CharacterId = 'N';
+  private difficulty: DifficultyMode = 'moderate';
+  private roundNumber = 1;
+  private playerWins = 0;
+  private opponentWins = 0;
   private outcome: 'victory' | 'defeat' | null = null;
   private defeatReason: string | null = null;
   private bestScore = 0;
   private finalScore = 0;
 
-  // Slow cinematic transition & FIGHT! callout
-  private transitionMode: 'none' | 'fade_out' | 'fade_in' = 'none';
-  private transitionTimer = 0;
-  private transitionDuration = 0.6;
+  // Round splash & transitions
+  private roundIntroTimer = 0;
+  private roundEndTimer = 0;
+  private pendingMatchEnd: { outcome: 'victory' | 'defeat'; reason: string | null } | null = null;
+  private nextRoundPending: number | null = null;
   private fightSplashTimer = 0;
+  private fightSplashDuration = 1.15;
   private fightSplashText: string | null = null;
 
-  // Title camera focus & fade transition on character switch
-  private titleCamX = TITLE_CAMERA_TARGETS.J.x;
-  private titleCamY = TITLE_CAMERA_TARGETS.J.y;
-  private titleCamZoom = TITLE_CAMERA_TARGETS.J.zoom;
-  private titleDisplayChar: CharacterId = 'J';
-  private titleFadeFullBlack = false;
-  private titleCharFadeTimer = 0;
-  private titleCharFadeDuration = 0.42;
-
-  // Cutscene cinema camera rig & scroll physics
-  private cutsceneCamX = 480;
-  private cutsceneCamY = 272;
-  private cutsceneCamZoom = 1.05;
-  private cutsceneScrollSpeed = 172;
-  private cutsceneSkidSpawned = false;
+  // Split-screen VS title display state & independent per-side fade transitions
+  private titleLeftChar: CharacterId = 'J';
+  private titleRightChar: CharacterId = 'N';
+  private titleLeftFadeTimer = 0;
+  private titleRightFadeTimer = 0;
+  private readonly titleFadeDuration = 0.36;
 
   // Timing & juice
   private hitstopTimer = 0;
   private shakeTrauma = 0;
   private runElapsedSeconds = 0;
   private matchTimerSec = MATCH_TIME_LIMIT_SEC;
-  private finishDelayTimer = 0;
-  private pendingOutcome: { outcome: 'victory' | 'defeat'; reason: string | null } | null = null;
   private scrollX = 0;
-
-  // Cutscene
-  private cutsceneIndex = 0;
-  private cutsceneTimer = 0;
 
   // Arena fighters
   private player!: FighterActor;
-  private enemies: FighterActor[] = [];
-  private superCooldown = 0;
-  private superMaxCooldown = 12;
+  private opponent!: FighterActor;
   private activeSuper: ActiveSuperEffect | null = null;
+  private ninjaSlashTrackers = {
+    player: { timer: 0, count: 0 },
+    opponent: { timer: 0, count: 0 },
+  };
   private comboCount = 0;
   private comboResetTimer = 0;
   private maxCombo = 0;
@@ -165,7 +141,6 @@ export class DetourGameEngine {
   private calloutTimer = 0;
   private alertBanner: string | null = null;
   private alertTimer = 0;
-  private moveCancelable = false;
 
   // VFX Pools / Lists
   private slashEffects: MoveSlashFx[] = [];
@@ -210,7 +185,7 @@ export class DetourGameEngine {
       // Ignore storage failures
     }
 
-    this.resetFightActors();
+    this.resetFightActors(true);
     this.bindEvents();
     this.syncBodyDataset();
     this.emitHud(true);
@@ -247,7 +222,7 @@ export class DetourGameEngine {
         return;
       }
       if (code === 'Enter' || code === 'Space') {
-        this.startNewRun(this.selectedCharacter);
+        this.startNewRun();
       }
       return;
     }
@@ -261,25 +236,18 @@ export class DetourGameEngine {
       return;
     }
 
-    if (this.gameState === 'playing' && this.phase === 'cutscene_intro') {
-      if (this.transitionMode === 'none' && (code === 'Enter' || code === 'Space' || code === 'KeyE')) {
-        this.advanceCutscene();
-      }
-      return;
-    }
-
     // Double-tap Left / Right detection for Run / Backdash in live fight
-    if (this.gameState === 'playing' && this.phase === 'fight' && this.transitionMode === 'none' && !wasHeld) {
+    if (this.gameState === 'playing' && this.roundPhase === 'live' && !wasHeld) {
       if (code === 'KeyA' || code === 'ArrowLeft') {
         if (this.elapsedTotal - this.lastTapLeftAt < 0.26) {
-          this.triggerDirectionalDash(-1);
+          this.triggerDirectionalDash(this.player, -1);
           this.lastTapLeftAt = -10;
         } else {
           this.lastTapLeftAt = this.elapsedTotal;
         }
       } else if (code === 'KeyD' || code === 'ArrowRight') {
         if (this.elapsedTotal - this.lastTapRightAt < 0.26) {
-          this.triggerDirectionalDash(1);
+          this.triggerDirectionalDash(this.player, 1);
           this.lastTapRightAt = -10;
         } else {
           this.lastTapRightAt = this.elapsedTotal;
@@ -304,10 +272,6 @@ export class DetourGameEngine {
     }
   };
 
-  /**
-   * Bridge for on-screen touch controls. Mirrors the keyboard input state so
-   * the exact same combat logic runs on mobile and desktop.
-   */
   public setVirtualKey(code: string, pressed: boolean): void {
     if (pressed) {
       if (!this.heldKeys.has(code)) {
@@ -324,13 +288,12 @@ export class DetourGameEngine {
     this.justPressed.clear();
   }
 
-  /** Dash toward the joystick direction, falling back to the fighter's facing. */
   public triggerDash(): void {
-    if (this.gameState !== 'playing' || this.phase !== 'fight' || this.transitionMode !== 'none') return;
+    if (this.gameState !== 'playing' || this.roundPhase !== 'live') return;
     const leftHeld = this.heldKeys.has('KeyA') || this.heldKeys.has('ArrowLeft');
     const rightHeld = this.heldKeys.has('KeyD') || this.heldKeys.has('ArrowRight');
     const dir: 1 | -1 = leftHeld !== rightHeld ? (rightHeld ? 1 : -1) : this.player.facing;
-    this.triggerDirectionalDash(dir);
+    this.triggerDirectionalDash(this.player, dir);
   }
 
   private bindEvents(): void {
@@ -370,272 +333,188 @@ export class DetourGameEngine {
 
   public selectCharacter(charId: CharacterId, immediate = false): void {
     if (this.gameState === 'title' && !immediate) {
-      // Start the selection soundtrack from the user's character-selection interaction.
       audio.startCharacterSelectMusic();
     }
     const changed = this.selectedCharacter !== charId;
     this.selectedCharacter = charId;
     if (changed && this.gameState === 'title' && !immediate) {
-      const involvesManu = charId === 'M' || this.titleDisplayChar === 'M';
-      if (involvesManu) {
-        this.titleFadeFullBlack = true;
-        this.titleCharFadeDuration = 0.54;
-        this.titleCharFadeTimer = 0.54;
-      } else {
-        this.titleFadeFullBlack = false;
-        this.titleCharFadeDuration = 0.42;
-        this.titleCharFadeTimer = 0.42;
-        this.titleDisplayChar = charId;
-      }
-    } else if (this.gameState !== 'title' || immediate) {
-      this.titleDisplayChar = charId;
-      this.titleFadeFullBlack = false;
-      this.titleCharFadeTimer = 0;
-      const target = TITLE_CAMERA_TARGETS[charId];
-      this.titleCamX = target.x;
-      this.titleCamY = target.y;
-      this.titleCamZoom = target.zoom;
+      this.titleLeftFadeTimer = this.titleFadeDuration;
+    } else {
+      this.titleLeftChar = charId;
+      this.titleLeftFadeTimer = 0;
     }
     this.syncBodyDataset();
     this.emitHud(true);
   }
 
-  private resetFightActors(): void {
-    const prof = CHARACTERS[this.selectedCharacter];
-    this.player = {
-      id: 'player',
+  public selectOpponent(charId: CharacterId, immediate = false): void {
+    if (this.gameState === 'title' && !immediate) {
+      audio.startCharacterSelectMusic();
+    }
+    const changed = this.opponentCharacter !== charId;
+    this.opponentCharacter = charId;
+    if (changed && this.gameState === 'title' && !immediate) {
+      this.titleRightFadeTimer = this.titleFadeDuration;
+    } else {
+      this.titleRightChar = charId;
+      this.titleRightFadeTimer = 0;
+    }
+    this.syncBodyDataset();
+    this.emitHud(true);
+  }
+
+  public setDifficulty(mode: DifficultyMode): void {
+    this.difficulty = mode;
+    this.syncBodyDataset();
+    this.emitHud(true);
+  }
+
+  private createActor(charId: CharacterId, isPlayer: boolean, preservedMeter: number): FighterActor {
+    const prof = CHARACTERS[charId];
+    return {
+      id: isPlayer ? 'player' : 'opponent',
       name: prof.name,
-      isPlayer: true,
+      isPlayer,
       charId: prof.id,
-      x: 270,
+      x: isPlayer ? 270 : 690,
       airY: 0,
       vx: 0,
       vy: 0,
-      facing: 1,
+      facing: isPlayer ? 1 : -1,
       hp: prof.maxHp,
       trailingHp: prof.maxHp,
       maxHp: prof.maxHp,
       guardMeter: 100,
       dizzyMeter: 0,
+      superMeter: preservedMeter,
       state: 'intro',
       stateTimer: 0.75,
       stateDuration: 0.75,
       jumpStage: 'landing',
       activeMove: null,
       moveHitConnected: false,
+      moveCancelable: false,
       hitFlash: 0,
       animTime: 0,
       walkCycle: 0,
       invulnTimer: 0,
       parryWindowTimer: 0,
       voidStunTimer: 0,
-      aiThinkTimer: 0,
-      aiBurstCooldown: 0,
+      voidBuffTimer: 0,
+      animeTimer: 0,
+      aiThinkTimer: isPlayer ? 0 : 0.45,
+      aiBurstCooldown: isPlayer ? 0 : 0.4,
+      aiJumpCooldown: isPlayer ? 0 : 1.8,
       comboHitsTaken: 0,
       isDead: false,
     };
-
-    this.enemies = [
-      {
-        id: 'raider',
-        name: ENEMY_CONFIGS.raider.name,
-        isPlayer: false,
-        enemyKind: 'raider',
-        weapon: ENEMY_CONFIGS.raider.weapon,
-        x: 640,
-        airY: 0,
-        vx: 0,
-        vy: 0,
-        facing: -1,
-        hp: ENEMY_CONFIGS.raider.maxHp,
-        trailingHp: ENEMY_CONFIGS.raider.maxHp,
-        maxHp: ENEMY_CONFIGS.raider.maxHp,
-        guardMeter: 100,
-        dizzyMeter: 0,
-        state: 'intro',
-        stateTimer: 0.75,
-        stateDuration: 0.75,
-        jumpStage: 'landing',
-        activeMove: null,
-        moveHitConnected: false,
-        hitFlash: 0,
-        animTime: 0,
-        walkCycle: 0,
-        invulnTimer: 0,
-        parryWindowTimer: 0,
-        voidStunTimer: 0,
-        aiThinkTimer: 0.9,
-        aiBurstCooldown: 0,
-        comboHitsTaken: 0,
-        isDead: false,
-      },
-      {
-        id: 'enforcer',
-        name: ENEMY_CONFIGS.enforcer.name,
-        isPlayer: false,
-        enemyKind: 'enforcer',
-        weapon: ENEMY_CONFIGS.enforcer.weapon,
-        x: 750,
-        airY: 0,
-        vx: 0,
-        vy: 0,
-        facing: -1,
-        hp: ENEMY_CONFIGS.enforcer.maxHp,
-        trailingHp: ENEMY_CONFIGS.enforcer.maxHp,
-        maxHp: ENEMY_CONFIGS.enforcer.maxHp,
-        guardMeter: 100,
-        dizzyMeter: 0,
-        state: 'intro',
-        stateTimer: 0.75,
-        stateDuration: 0.75,
-        jumpStage: 'landing',
-        activeMove: null,
-        moveHitConnected: false,
-        hitFlash: 0,
-        animTime: 0,
-        walkCycle: 0,
-        invulnTimer: 0,
-        parryWindowTimer: 0,
-        voidStunTimer: 0,
-        aiThinkTimer: 1.25,
-        aiBurstCooldown: 0,
-        comboHitsTaken: 0,
-        isDead: false,
-      },
-    ];
   }
 
-  public startNewRun(charId?: CharacterId, skipCutscene = false): void {
+  private resetFightActors(resetMeters: boolean): void {
+    const pMeter = resetMeters ? 0 : this.player?.superMeter ?? 0;
+    const oMeter = resetMeters ? 0 : this.opponent?.superMeter ?? 0;
+    this.player = this.createActor(this.selectedCharacter, true, pMeter);
+    this.opponent = this.createActor(this.opponentCharacter, false, oMeter);
+    this.activeSuper = null;
+    this.ninjaSlashTrackers = {
+      player: { timer: 0, count: 0 },
+      opponent: { timer: 0, count: 0 },
+    };
+  }
+
+  public startNewRun(
+    charId?: CharacterId,
+    immediateLive = false,
+    oppId?: CharacterId,
+    diff?: DifficultyMode
+  ): void {
     if (charId) this.selectedCharacter = charId;
-    const profile = CHARACTERS[this.selectedCharacter];
+    if (oppId) this.opponentCharacter = oppId;
+    if (diff) this.difficulty = diff;
 
     audio.stopBattleMusic();
     audio.stopCharacterSelectMusic();
     this.gameState = 'playing';
-    this.phase = skipCutscene ? 'fight' : 'cutscene_intro';
     this.outcome = null;
     this.defeatReason = null;
     this.finalScore = 0;
     this.runElapsedSeconds = 0;
-    this.matchTimerSec = MATCH_TIME_LIMIT_SEC;
-    this.hitstopTimer = 0;
-    this.shakeTrauma = 0;
-    this.finishDelayTimer = 0;
-    this.pendingOutcome = null;
-    this.transitionMode = 'none';
-    this.transitionTimer = 0;
-    this.fightSplashTimer = 0;
-    this.fightSplashText = null;
-    this.cutsceneIndex = 0;
-    this.cutsceneTimer = INTRO_CUTSCENE_BEATS[0].durationSec;
-    this.cutsceneCamX = 480;
-    this.cutsceneCamY = 272;
-    this.cutsceneCamZoom = 1.05;
-    this.cutsceneScrollSpeed = 172;
-    this.cutsceneSkidSpawned = false;
-    this.heldKeys.clear();
-    this.justPressed.clear();
-
-    this.superMaxCooldown = profile.superCooldownSec;
-    this.superCooldown = 0;
-    this.activeSuper = null;
+    this.roundNumber = 1;
+    this.playerWins = 0;
+    this.opponentWins = 0;
     this.comboCount = 0;
     this.comboResetTimer = 0;
     this.maxCombo = 0;
     this.totalDamageDealt = 0;
     this.lastCallout = null;
     this.calloutTimer = 0;
-    this.moveCancelable = false;
     this.slashEffects = [];
     this.damagePopups = [];
     this.groundDecals = [];
+    this.heldKeys.clear();
+    this.justPressed.clear();
 
-    this.resetFightActors();
-
-    if (skipCutscene) {
-      this.enterFightPhaseImmediate();
-    } else {
-      this.alertBanner = null;
-      this.alertTimer = 0;
-      this.syncBodyDataset();
-      this.emitHud(true);
-    }
+    this.resetFightActors(true);
+    this.beginRound(1, immediateLive);
 
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
   }
 
-  public advanceCutscene(): void {
-    if (this.gameState !== 'playing' || this.phase !== 'cutscene_intro' || this.transitionMode !== 'none') return;
-    if (this.cutsceneIndex < INTRO_CUTSCENE_BEATS.length - 1) {
-      this.cutsceneIndex += 1;
-      this.cutsceneTimer = INTRO_CUTSCENE_BEATS[this.cutsceneIndex].durationSec;
-      audio.playAlert();
-      this.emitHud(true);
-    } else {
-      this.beginFightTransition();
-    }
-  }
-
-  public skipCutscene(): void {
-    if (this.gameState !== 'playing' || this.phase !== 'cutscene_intro' || this.transitionMode !== 'none') return;
-    this.beginFightTransition();
-  }
-
-  private beginFightTransition(): void {
-    this.transitionMode = 'fade_out';
-    this.transitionDuration = 0.55;
-    this.transitionTimer = 0.55;
-    this.heldKeys.clear();
-    this.justPressed.clear();
-    audio.playTransitionRiser();
-  }
-
-  private enterFightPhaseAfterFadeOut(): void {
-    this.phase = 'fight';
-    this.transitionMode = 'fade_in';
-    this.transitionDuration = 1.15;
-    this.transitionTimer = 1.15;
-    this.player.state = 'intro';
-    this.player.stateTimer = 1.15;
-    this.player.stateDuration = 1.15;
-    for (const e of this.enemies) {
-      e.state = 'intro';
-      e.stateTimer = 1.15;
-      e.stateDuration = 1.15;
-    }
-    audio.startBattleMusic();
-    this.syncBodyDataset();
-    this.emitHud(true);
-  }
-
-  private announceFightStart(): void {
-    this.transitionMode = 'none';
-    this.justPressed.clear();
-    this.heldKeys.clear();
-    this.fightSplashText = 'FIGHT!';
-    this.fightSplashTimer = 1.2;
+  private beginRound(roundNum: number, immediateLive = false): void {
+    this.roundNumber = roundNum;
+    this.matchTimerSec = MATCH_TIME_LIMIT_SEC;
+    this.hitstopTimer = 0;
+    this.shakeTrauma = 0;
+    this.pendingMatchEnd = null;
+    this.nextRoundPending = null;
+    this.roundEndTimer = 0;
+    this.comboCount = 0;
+    this.comboResetTimer = 0;
+    this.lastCallout = null;
+    this.calloutTimer = 0;
     this.alertBanner = null;
     this.alertTimer = 0;
-    audio.playFightVoice();
+    this.slashEffects = [];
+    this.damagePopups = [];
+    this.groundDecals = [];
+    this.heldKeys.clear();
+    this.justPressed.clear();
+
+    this.resetFightActors(false);
+
+    if (immediateLive) {
+      this.roundPhase = 'live';
+      this.roundIntroTimer = 0;
+      this.player.state = 'idle';
+      this.opponent.state = 'idle';
+      this.showSplash('FIGHT!', 1.0);
+      audio.startBattleMusic();
+      audio.playFightVoice();
+    } else {
+      this.roundPhase = 'round_intro';
+      this.roundIntroTimer = 0.95;
+      this.player.state = 'intro';
+      this.player.stateTimer = 0.95;
+      this.player.stateDuration = 0.95;
+      this.opponent.state = 'intro';
+      this.opponent.stateTimer = 0.95;
+      this.opponent.stateDuration = 0.95;
+      const label = roundNum >= 3 ? 'FINAL ROUND' : `ROUND ${roundNum}`;
+      this.showSplash(label, 0.95);
+      audio.startBattleMusic();
+      audio.playAlert();
+    }
+
     this.syncBodyDataset();
     this.emitHud(true);
   }
 
-  private enterFightPhaseImmediate(): void {
-    this.phase = 'fight';
-    this.transitionMode = 'none';
-    this.justPressed.clear();
-    this.heldKeys.clear();
-    this.player.state = 'idle';
-    for (const e of this.enemies) e.state = 'idle';
-    this.fightSplashText = 'FIGHT!';
-    this.fightSplashTimer = 1.15;
-    audio.startBattleMusic();
-    audio.playFightVoice();
-    this.syncBodyDataset();
-    this.emitHud(true);
+  private showSplash(text: string, duration = 1.1): void {
+    this.fightSplashText = text;
+    this.fightSplashDuration = duration;
+    this.fightSplashTimer = duration;
   }
 
   public pauseGame(): void {
@@ -651,9 +530,7 @@ export class DetourGameEngine {
     if (this.gameState !== 'paused') return;
     this.gameState = 'playing';
     this.heldKeys.clear();
-    if (this.phase === 'fight') {
-      audio.startBattleMusic();
-    }
+    audio.startBattleMusic();
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
@@ -668,16 +545,11 @@ export class DetourGameEngine {
     this.outcome = null;
     this.defeatReason = null;
     this.activeSuper = null;
-    this.transitionMode = 'none';
     this.fightSplashText = null;
-    const camTarget = TITLE_CAMERA_TARGETS[this.selectedCharacter];
-    this.titleDisplayChar = this.selectedCharacter;
-    this.titleFadeFullBlack = false;
-    this.titleCamX = camTarget.x;
-    this.titleCamY = camTarget.y;
-    this.titleCamZoom = camTarget.zoom;
-    this.titleCharFadeDuration = 0.42;
-    this.titleCharFadeTimer = 0.35;
+    this.titleLeftChar = this.selectedCharacter;
+    this.titleRightChar = this.opponentCharacter;
+    this.titleLeftFadeTimer = this.titleFadeDuration * 0.5;
+    this.titleRightFadeTimer = this.titleFadeDuration * 0.5;
     this.heldKeys.clear();
     this.syncBodyDataset();
     this.emitHud(true);
@@ -686,7 +558,7 @@ export class DetourGameEngine {
   public toggleMute(): void {
     const nextMuted = !audio.isMuted();
     audio.setMuted(nextMuted);
-    if (!nextMuted && this.gameState === 'playing' && this.phase === 'fight') {
+    if (!nextMuted && this.gameState === 'playing') {
       audio.startBattleMusic();
     } else if (!nextMuted && this.gameState === 'title') {
       audio.startCharacterSelectMusic();
@@ -695,11 +567,11 @@ export class DetourGameEngine {
   }
 
   private spawnMoveSlash(actor: FighterActor, moveId: FighterMoveId): void {
-    const isManuSamurai = actor.isPlayer && actor.charId === 'M' && this.activeSuper?.charId === 'M';
-    const color = actor.isPlayer
-      ? isManuSamurai
-        ? '#c084fc'
-        : CHARACTERS[actor.charId ?? 'J'].accentHex
+    const isManuSamurai = actor.charId === 'M' && actor.animeTimer > 0;
+    const color = isManuSamurai
+      ? '#c084fc'
+      : actor.isPlayer
+      ? CHARACTERS[actor.charId].accentHex
       : '#f87171';
     let kind: MoveSlashFx['kind'] = 'punch';
     let yOffset = -78;
@@ -779,38 +651,58 @@ export class DetourGameEngine {
   }
 
   public triggerSuper(): void {
-    if (this.gameState !== 'playing' || this.phase !== 'fight' || this.transitionMode !== 'none') return;
-    if (this.superCooldown > 0 || this.activeSuper || this.player.isDead || this.pendingOutcome) return;
+    if (this.gameState !== 'playing' || this.roundPhase !== 'live') return;
+    this.tryTriggerActorSuper(this.player, this.opponent);
+  }
 
-    const charId = this.selectedCharacter;
+  private tryTriggerActorSuper(actor: FighterActor, target: FighterActor): boolean {
+    if (this.roundPhase !== 'live') return false;
+    if (actor.superMeter < 100 || this.activeSuper || actor.isDead || target.isDead) return false;
+    if (
+      actor.voidStunTimer > 0 ||
+      actor.state === 'dizzy' ||
+      actor.state === 'ko' ||
+      actor.state === 'knockdown' ||
+      actor.state === 'launch' ||
+      actor.state === 'look_up'
+    ) {
+      return false;
+    }
+
+    const charId = actor.charId;
     const prof = CHARACTERS[charId];
-    this.superCooldown = prof.superCooldownSec;
-    this.player.activeMove = null;
-    this.moveCancelable = false;
+    const owner = actor.isPlayer ? 'player' : 'opponent';
+
+    actor.superMeter = 0;
+    actor.activeMove = null;
+    actor.moveCancelable = false;
+    actor.facing = target.x >= actor.x ? 1 : -1;
 
     if (charId === 'J') {
       this.activeSuper = {
+        owner,
         charId: 'J',
         name: prof.superName,
-        timer: 1.35,
-        duration: 1.35,
+        timer: 1.25,
+        duration: 1.25,
         moonY: -100,
         moonImpacted: false,
         smashFistScale: 1,
         smashImpacted: false,
         thunderStrikesDone: 0,
       };
-      this.player.state = 'super_exec';
-      this.player.stateTimer = 1.35;
-      this.player.stateDuration = 1.35;
-      this.player.invulnTimer = 1.45;
-      this.player.airY = 0;
-      this.player.vy = 0;
+      actor.state = 'super_exec';
+      actor.stateTimer = 1.25;
+      actor.stateDuration = 1.25;
+      actor.invulnTimer = 1.32;
+      actor.airY = 0;
+      actor.vy = 0;
       audio.playSuperThunder();
       this.setCallout('THUNDER SPEED!');
       this.shakeTrauma = 0.55;
     } else if (charId === 'N') {
       this.activeSuper = {
+        owner,
         charId: 'N',
         name: prof.superName,
         timer: SUPER_CONSTANTS.N_VOID_DURATION,
@@ -821,103 +713,96 @@ export class DetourGameEngine {
         smashImpacted: false,
         thunderStrikesDone: 0,
       };
-      this.player.state = 'super_exec';
-      this.player.stateTimer = 0.28;
-      this.player.stateDuration = 0.28;
-      this.player.invulnTimer = 0.5;
-      for (const e of this.enemies) {
-        if (!e.isDead) {
-          e.voidStunTimer = SUPER_CONSTANTS.N_VOID_DURATION;
-          e.activeMove = null;
-          e.state = 'dizzy';
-          e.stateTimer = SUPER_CONSTANTS.N_VOID_DURATION;
-          e.stateDuration = SUPER_CONSTANTS.N_VOID_DURATION;
-        }
-      }
+      actor.voidBuffTimer = SUPER_CONSTANTS.N_VOID_DURATION;
+      actor.state = 'super_exec';
+      actor.stateTimer = 0.28;
+      actor.stateDuration = 0.28;
+      actor.invulnTimer = 0.45;
+      target.voidStunTimer = SUPER_CONSTANTS.N_VOID_STUN_DURATION;
+      target.activeMove = null;
+      target.state = 'dizzy';
+      target.stateTimer = SUPER_CONSTANTS.N_VOID_STUN_DURATION;
+      target.stateDuration = SUPER_CONSTANTS.N_VOID_STUN_DURATION;
       audio.playSuperVoid();
       this.setCallout('VOID DOMAIN!');
       this.shakeTrauma = 0.45;
     } else if (charId === 'P') {
       this.activeSuper = {
+        owner,
         charId: 'P',
         name: prof.superName,
-        timer: 1.9,
-        duration: 1.9,
+        timer: 1.75,
+        duration: 1.75,
         moonY: -86,
         moonImpacted: false,
         smashFistScale: 1,
         smashImpacted: false,
         thunderStrikesDone: 0,
       };
-      this.player.state = 'super_exec';
-      this.player.stateTimer = 1.9;
-      this.player.stateDuration = 1.9;
-      this.player.invulnTimer = 1.95;
-      for (const e of this.enemies) {
-        if (!e.isDead) {
-          e.activeMove = null;
-          e.state = 'look_up';
-          e.stateTimer = 1.1;
-          e.stateDuration = 1.1;
-          e.vx = 0;
-        }
-      }
+      actor.state = 'super_exec';
+      actor.stateTimer = 1.75;
+      actor.stateDuration = 1.75;
+      actor.invulnTimer = 1.8;
+      target.activeMove = null;
+      target.state = 'look_up';
+      target.stateTimer = 1.0;
+      target.stateDuration = 1.0;
+      target.vx = 0;
       audio.playSuperMoon();
       this.setCallout('LOOK AT THE MOON!');
     } else if (charId === 'S') {
       this.activeSuper = {
+        owner,
         charId: 'S',
         name: prof.superName,
-        timer: 1.45,
-        duration: 1.45,
+        timer: 1.38,
+        duration: 1.38,
         moonY: -100,
         moonImpacted: false,
         smashFistScale: 1.2,
         smashImpacted: false,
         thunderStrikesDone: 0,
       };
-      this.player.state = 'super_exec';
-      this.player.stateTimer = 1.45;
-      this.player.stateDuration = 1.45;
-      this.player.invulnTimer = 1.5;
-      const target = this.getNearestLivingEnemy(this.player);
-      if (target) {
-        this.player.facing = target.x >= this.player.x ? 1 : -1;
-      }
-      this.player.vy = 540;
-      this.player.vx = this.player.facing * 230;
-      this.player.airY = 8;
+      actor.state = 'super_exec';
+      actor.stateTimer = 1.38;
+      actor.stateDuration = 1.38;
+      actor.invulnTimer = 1.42;
+      actor.vy = 520;
+      actor.vx = actor.facing * 225;
+      actor.airY = 8;
       audio.playSuperSmash();
       this.setCallout('ULTIMATE SMASH!');
     } else if (charId === 'M') {
       this.activeSuper = {
+        owner,
         charId: 'M',
         name: prof.superName,
-        timer: SUPER_CONSTANTS.M_ANIME_DURATION,
-        duration: SUPER_CONSTANTS.M_ANIME_DURATION,
+        timer: 0.72,
+        duration: 0.72,
         moonY: -100,
         moonImpacted: false,
         smashFistScale: 1,
         smashImpacted: false,
         thunderStrikesDone: 0,
-        ninjaSlashTimer: 0,
-        ninjaSlashCount: 0,
       };
-      this.player.state = 'super_exec';
-      this.player.stateTimer = 0.36;
-      this.player.stateDuration = 0.36;
-      this.player.invulnTimer = 0.72;
-      this.player.vx = 0;
+      actor.animeTimer = SUPER_CONSTANTS.M_ANIME_DURATION;
+      this.ninjaSlashTrackers[owner] = { timer: 0, count: 0 };
+      actor.state = 'super_exec';
+      actor.stateTimer = 0.34;
+      actor.stateDuration = 0.34;
+      actor.invulnTimer = 0.65;
+      actor.vx = 0;
       this.hitstopTimer = 0.08;
-      this.shakeTrauma = 0.75;
+      this.shakeTrauma = 0.7;
       audio.playSuperAnime();
       this.setCallout('ANIME AWAKENING!');
-      this.spawnBurst(this.player.x, ARENA_GROUND_Y - 72, '#c084fc', 24);
-      this.spawnDamagePopup(this.player.x, ARENA_GROUND_Y - 166, 'AWAKENING!', '#e879f9', true);
-      this.spawnGroundDecal(this.player.x, 125, 'scorch', 'rgba(168, 85, 247, 0.55)', 2.4);
+      this.spawnBurst(actor.x, ARENA_GROUND_Y - 72, '#c084fc', 24);
+      this.spawnDamagePopup(actor.x, ARENA_GROUND_Y - 166, 'AWAKENING!', '#e879f9', true);
+      this.spawnGroundDecal(actor.x, 125, 'scorch', 'rgba(168, 85, 247, 0.55)', 2.4);
     }
 
     this.emitHud(true);
+    return true;
   }
 
   private setCallout(text: string): void {
@@ -927,8 +812,11 @@ export class DetourGameEngine {
 
   private syncBodyDataset(): void {
     document.body.dataset.state = this.gameState;
-    document.body.dataset.phase = this.phase;
+    document.body.dataset.phase = this.roundPhase;
     document.body.dataset.char = this.selectedCharacter;
+    document.body.dataset.opp = this.opponentCharacter;
+    document.body.dataset.diff = this.difficulty;
+    document.body.dataset.round = String(this.roundNumber);
   }
 
   private spawnBurst(x: number, y: number, color: string, count: number): void {
@@ -990,6 +878,8 @@ export class DetourGameEngine {
       victory: outcome === 'victory',
       playerHp: this.player.hp,
       playerMaxHp: this.player.maxHp,
+      playerWins: this.playerWins,
+      opponentWins: this.opponentWins,
       elapsedSeconds: this.runElapsedSeconds,
       maxCombo: this.maxCombo,
       totalDamageDealt: this.totalDamageDealt,
@@ -1020,28 +910,18 @@ export class DetourGameEngine {
 
     if (this.gameState === 'title') {
       this.scrollX += 92 * dt;
-      if (this.titleCharFadeTimer > 0) {
-        this.titleCharFadeTimer = Math.max(0, this.titleCharFadeTimer - dt);
-        if (
-          this.titleFadeFullBlack &&
-          this.titleCharFadeTimer <= this.titleCharFadeDuration * 0.5 &&
-          this.titleDisplayChar !== this.selectedCharacter
-        ) {
-          this.titleDisplayChar = this.selectedCharacter;
-          const snap = TITLE_CAMERA_TARGETS[this.titleDisplayChar];
-          this.titleCamX = snap.x;
-          this.titleCamY = snap.y;
-          this.titleCamZoom = snap.zoom;
-        }
-        if (this.titleCharFadeTimer <= 0) {
-          this.titleFadeFullBlack = false;
+      if (this.titleLeftFadeTimer > 0) {
+        this.titleLeftFadeTimer = Math.max(0, this.titleLeftFadeTimer - dt);
+        if (this.titleLeftFadeTimer <= this.titleFadeDuration * 0.5 && this.titleLeftChar !== this.selectedCharacter) {
+          this.titleLeftChar = this.selectedCharacter;
         }
       }
-      const target = TITLE_CAMERA_TARGETS[this.titleDisplayChar];
-      const follow = Math.min(1, dt * 8.5);
-      this.titleCamX += (target.x - this.titleCamX) * follow;
-      this.titleCamY += (target.y - this.titleCamY) * follow;
-      this.titleCamZoom += (target.zoom - this.titleCamZoom) * follow;
+      if (this.titleRightFadeTimer > 0) {
+        this.titleRightFadeTimer = Math.max(0, this.titleRightFadeTimer - dt);
+        if (this.titleRightFadeTimer <= this.titleFadeDuration * 0.5 && this.titleRightChar !== this.opponentCharacter) {
+          this.titleRightChar = this.opponentCharacter;
+        }
+      }
       return;
     }
 
@@ -1056,29 +936,14 @@ export class DetourGameEngine {
       }
     }
 
-    // Handle slow fade-out / fade-in transition between cutscene & battlefield
-    if (this.transitionMode !== 'none') {
-      this.transitionTimer -= dt;
-      if (this.transitionTimer <= 0) {
-        if (this.transitionMode === 'fade_out') {
-          this.enterFightPhaseAfterFadeOut();
-        } else {
-          this.announceFightStart();
-        }
-      }
-      return;
-    }
-
     // Smooth trailing white/amber HP damage indicator
     this.player.trailingHp += (this.player.hp - this.player.trailingHp) * Math.min(1, dt * 5);
-    for (const e of this.enemies) {
-      e.trailingHp += (e.hp - e.trailingHp) * Math.min(1, dt * 5);
-    }
+    this.opponent.trailingHp += (this.opponent.hp - this.opponent.trailingHp) * Math.min(1, dt * 5);
 
     if (this.hitstopTimer > 0) {
       this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
       this.player.hitFlash = Math.max(0, this.player.hitFlash - dt);
-      for (const e of this.enemies) e.hitFlash = Math.max(0, e.hitFlash - dt);
+      this.opponent.hitFlash = Math.max(0, this.opponent.hitFlash - dt);
       return;
     }
 
@@ -1096,11 +961,7 @@ export class DetourGameEngine {
       if (this.comboResetTimer <= 0) this.comboCount = 0;
     }
 
-    if (this.phase === 'cutscene_intro') {
-      this.updateCutscene(dt);
-    } else {
-      this.updateFight(dt);
-    }
+    this.updateFight(dt);
 
     this.hudSyncAccumulator += dt;
     if (this.hudSyncAccumulator >= 0.06) {
@@ -1109,114 +970,47 @@ export class DetourGameEngine {
     }
   }
 
-  private updateCutscene(dt: number): void {
-    const beat = INTRO_CUTSCENE_BEATS[this.cutsceneIndex];
-    const progress = clamp(1 - this.cutsceneTimer / Math.max(0.01, beat.durationSec), 0, 1);
+  // ==================== 1v1 FIGHTING ARENA ENGINE ====================
 
-    let targetCamX = 480;
-    let targetCamY = 272;
-    let targetZoom = 1.06;
-    let targetScrollSpeed = 0;
-
-    if (beat.sceneState === 'riding') {
-      targetScrollSpeed = 175;
-      targetCamX = 472;
-      targetCamY = 272;
-      targetZoom = 1.06;
-    } else if (beat.sceneState === 'malfunction') {
-      targetScrollSpeed = progress < 0.25 ? lerp(175, 0, smoothstep(progress / 0.25)) : 0;
-      targetCamX = 446;
-      targetCamY = 294;
-      targetZoom = 1.18;
-      if (progress > 0.15 && Math.random() < dt * 4.5) {
-        this.spawnBurst(436, 356, 'rgba(203, 213, 225, 0.7)', 1);
-      }
-    } else if (beat.sceneState === 'bandits_arrive') {
-      targetScrollSpeed = 0;
-      targetCamX = 542;
-      targetCamY = 290;
-      targetZoom = 1.12;
-      if (progress >= 0.78 && !this.cutsceneSkidSpawned) {
-        this.cutsceneSkidSpawned = true;
-        this.spawnGroundDecal(756, 62, 'skid', 'rgba(10, 14, 24, 0.72)', 3.6);
-        this.spawnBurst(742, 378, '#cbd5e1', 7);
-        this.shakeTrauma = Math.max(this.shakeTrauma, 0.24);
-      }
-    } else {
-      targetScrollSpeed = 0;
-      targetCamX = 516;
-      targetCamY = 294;
-      targetZoom = 1.18;
-    }
-
-    this.cutsceneScrollSpeed += (targetScrollSpeed - this.cutsceneScrollSpeed) * Math.min(1, dt * 6);
-    this.scrollX += this.cutsceneScrollSpeed * dt;
-
-    const camFollow = Math.min(1, dt * 3.4);
-    this.cutsceneCamX += (targetCamX - this.cutsceneCamX) * camFollow;
-    this.cutsceneCamY += (targetCamY - this.cutsceneCamY) * camFollow;
-    this.cutsceneCamZoom += (targetZoom - this.cutsceneCamZoom) * camFollow;
-
-    this.cutsceneTimer -= dt;
-    if (this.cutsceneTimer <= 0) {
-      this.advanceCutscene();
-    }
-  }
-
-  // ==================== FIGHTING ARENA ENGINE ====================
-
-  private getNearestLivingEnemy(actor: FighterActor): FighterActor | null {
-    const candidates = actor.isPlayer ? this.enemies : [this.player];
-    let best: FighterActor | null = null;
-    let bestDist = Infinity;
-    for (const c of candidates) {
-      if (c.isDead) continue;
-      const d = Math.abs(c.x - actor.x);
-      if (d < bestDist) {
-        bestDist = d;
-        best = c;
-      }
-    }
-    return best;
-  }
-
-  private triggerDirectionalDash(dir: 1 | -1): void {
+  private triggerDirectionalDash(actor: FighterActor, dir: 1 | -1): void {
     if (
-      this.player.isDead ||
-      this.player.airY > 0 ||
-      this.player.state === 'dizzy' ||
-      this.player.state === 'knockdown' ||
-      this.player.state === 'launch' ||
-      this.player.state === 'super_exec'
+      actor.isDead ||
+      actor.airY > 0 ||
+      actor.voidStunTimer > 0 ||
+      actor.state === 'dizzy' ||
+      actor.state === 'knockdown' ||
+      actor.state === 'launch' ||
+      actor.state === 'super_exec' ||
+      actor.state === 'look_up'
     ) {
       return;
     }
-    const isFwd = dir === this.player.facing;
-    const prof = CHARACTERS[this.selectedCharacter];
-    const animeBoost = this.activeSuper?.charId === 'M';
+    const isFwd = dir === actor.facing;
+    const prof = CHARACTERS[actor.charId];
+    const animeBoost = actor.animeTimer > 0;
     const dashSpeed = prof.dashSpeed * (animeBoost ? SUPER_CONSTANTS.M_ANIME_MOVE_SPEED_MULT : 1);
     if (isFwd) {
-      this.player.state = 'run_dash';
-      this.player.stateTimer = 0.24;
-      this.player.stateDuration = 0.24;
-      this.player.vx = dir * dashSpeed;
+      actor.state = 'run_dash';
+      actor.stateTimer = 0.24;
+      actor.stateDuration = 0.24;
+      actor.vx = dir * dashSpeed;
       audio.playDash();
     } else {
-      this.player.state = 'backdash';
-      this.player.stateTimer = 0.22;
-      this.player.stateDuration = 0.22;
-      this.player.invulnTimer = 0.16;
-      this.player.vx = dir * dashSpeed * 0.85;
+      actor.state = 'backdash';
+      actor.stateTimer = 0.22;
+      actor.stateDuration = 0.22;
+      actor.invulnTimer = 0.16;
+      actor.vx = dir * dashSpeed * 0.85;
       audio.playDash();
     }
-    if (animeBoost && this.activeSuper) {
-      this.activeSuper.ninjaSlashTimer = 0;
-      this.activeSuper.ninjaSlashCount = 0;
-      this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.24);
+    if (animeBoost) {
+      const side = actor.isPlayer ? 'player' : 'opponent';
+      this.ninjaSlashTrackers[side] = { timer: 0, count: 0 };
+      actor.invulnTimer = Math.max(actor.invulnTimer, 0.22);
     }
-    this.spawnBurst(this.player.x, ARENA_GROUND_Y - 6, animeBoost ? '#c084fc' : '#cbd5e1', animeBoost ? 10 : 6);
+    this.spawnBurst(actor.x, ARENA_GROUND_Y - 6, animeBoost ? '#c084fc' : '#cbd5e1', animeBoost ? 10 : 6);
     this.spawnGroundDecal(
-      this.player.x,
+      actor.x,
       34,
       'skid',
       animeBoost ? 'rgba(168, 85, 247, 0.55)' : 'rgba(148, 163, 184, 0.45)',
@@ -1225,19 +1019,44 @@ export class DetourGameEngine {
   }
 
   private updateFight(dt: number): void {
-    if (this.pendingOutcome) {
-      this.finishDelayTimer -= dt;
-      this.stepActorPhysics(this.player, dt);
-      for (const e of this.enemies) this.stepActorPhysics(e, dt);
-      if (this.finishDelayTimer <= 0) {
-        const res = this.pendingOutcome;
-        this.pendingOutcome = null;
-        this.finishRun(res.outcome, res.reason);
+    if (this.roundPhase === 'round_intro') {
+      this.roundIntroTimer -= dt;
+      this.player.animTime += dt;
+      this.opponent.animTime += dt;
+      if (this.roundIntroTimer <= 0) {
+        this.roundPhase = 'live';
+        this.player.state = 'idle';
+        this.opponent.state = 'idle';
+        this.justPressed.clear();
+        this.showSplash('FIGHT!', 1.05);
+        audio.playFightVoice();
+        this.syncBodyDataset();
+        this.emitHud(true);
       }
       return;
     }
 
-    this.superCooldown = Math.max(0, this.superCooldown - dt);
+    if (this.roundPhase === 'round_over') {
+      this.roundEndTimer -= dt;
+      this.stepActorPhysics(this.player, dt);
+      this.stepActorPhysics(this.opponent, dt);
+      this.player.animTime += dt;
+      this.opponent.animTime += dt;
+      if (this.roundEndTimer <= 0) {
+        if (this.pendingMatchEnd) {
+          const res = this.pendingMatchEnd;
+          this.pendingMatchEnd = null;
+          this.finishRun(res.outcome, res.reason);
+        } else if (this.nextRoundPending !== null) {
+          const nextRound = this.nextRoundPending;
+          this.nextRoundPending = null;
+          this.beginRound(nextRound, false);
+        }
+      }
+      return;
+    }
+
+    // Live round
     this.matchTimerSec = Math.max(0, this.matchTimerSec - dt);
 
     if (this.justPressed.has('Space')) {
@@ -1248,45 +1067,120 @@ export class DetourGameEngine {
       this.updateActiveSuper(dt);
     }
 
+    this.updateAnimeBuffState(this.player, this.opponent, dt);
+    this.updateAnimeBuffState(this.opponent, this.player, dt);
+
     this.updatePlayerFighter(dt);
-    for (let i = 0; i < this.enemies.length; i++) {
-      this.updateEnemyFighter(this.enemies[i], i, dt);
-    }
+    this.updateOpponentFighter(dt);
     this.resolvePushboxes();
 
-    const allEnemiesDead = this.enemies.every((e) => e.isDead);
-    if (allEnemiesDead) {
+    const someoneKo = this.player.isDead || this.opponent.isDead;
+    const timeUp = this.matchTimerSec <= 0;
+    if (someoneKo || timeUp) {
+      this.concludeRound(timeUp && !someoneKo);
+    }
+  }
+
+  private concludeRound(byTimeOver: boolean): void {
+    this.roundPhase = 'round_over';
+    this.roundEndTimer = 1.65;
+    this.activeSuper = null;
+    this.player.animeTimer = 0;
+    this.opponent.animeTimer = 0;
+    this.player.voidBuffTimer = 0;
+    this.opponent.voidBuffTimer = 0;
+    this.player.voidStunTimer = 0;
+    this.opponent.voidStunTimer = 0;
+
+    let roundWinner: 'player' | 'opponent' | 'draw';
+    if (this.player.isDead && this.opponent.isDead) {
+      roundWinner = 'draw';
+    } else if (this.opponent.isDead) {
+      roundWinner = 'player';
+    } else if (this.player.isDead) {
+      roundWinner = 'opponent';
+    } else {
+      roundWinner = resolveRoundWinner({
+        playerHp: this.player.hp,
+        playerMaxHp: this.player.maxHp,
+        opponentHp: this.opponent.hp,
+        opponentMaxHp: this.opponent.maxHp,
+      });
+    }
+
+    const evalRes = evaluateMatchAfterRound({
+      playerWins: this.playerWins,
+      opponentWins: this.opponentWins,
+      roundWinner,
+      roundNumber: this.roundNumber,
+    });
+    this.playerWins = evalRes.playerWins;
+    this.opponentWins = evalRes.opponentWins;
+
+    if (roundWinner === 'player') {
       this.player.state = 'victory';
       this.player.vx = 0;
-      this.alertBanner = 'K.O.! RAIDERS DEFEATED!';
-      this.alertTimer = 2.0;
-      this.pendingOutcome = { outcome: 'victory', reason: null };
-      this.finishDelayTimer = 1.05;
-      return;
+      this.alertBanner = byTimeOver
+        ? `TIME OVER! ${this.player.name.toUpperCase()} WINS ROUND ${this.roundNumber}`
+        : `K.O.! ${this.player.name.toUpperCase()} WINS ROUND ${this.roundNumber}`;
+      this.showSplash(byTimeOver ? 'TIME OVER!' : 'K.O.!', 1.3);
+    } else if (roundWinner === 'opponent') {
+      this.opponent.state = 'victory';
+      this.opponent.vx = 0;
+      this.alertBanner = byTimeOver
+        ? `TIME OVER! ${this.opponent.name.toUpperCase()} WINS ROUND ${this.roundNumber}`
+        : `K.O.! ${this.opponent.name.toUpperCase()} WINS ROUND ${this.roundNumber}`;
+      this.showSplash(byTimeOver ? 'TIME OVER!' : 'K.O.!', 1.3);
+    } else {
+      this.alertBanner = `DRAW ROUND ${this.roundNumber}`;
+      this.showSplash('DRAW!', 1.3);
+    }
+    this.alertTimer = 1.65;
+
+    if (evalRes.matchOutcome) {
+      const reason =
+        evalRes.matchOutcome === 'defeat'
+          ? `${this.opponent.name} won ${this.opponentWins}-${this.playerWins} on ${DIFFICULTY_PROFILES[this.difficulty].label} difficulty.`
+          : null;
+      this.pendingMatchEnd = { outcome: evalRes.matchOutcome, reason };
+    } else {
+      this.nextRoundPending = evalRes.nextRoundNumber;
     }
 
-    if (this.player.isDead) {
-      this.alertBanner = 'DEFEATED!';
-      this.alertTimer = 2.0;
-      this.pendingOutcome = {
-        outcome: 'defeat',
-        reason: `${CHARACTERS[this.selectedCharacter].name} was knocked out by the Jungle Raiders.`,
-      };
-      this.finishDelayTimer = 1.05;
-      return;
+    this.syncBodyDataset();
+    this.emitHud(true);
+  }
+
+  private updateAnimeBuffState(actor: FighterActor, target: FighterActor, dt: number): void {
+    if (actor.voidBuffTimer > 0) {
+      actor.voidBuffTimer = Math.max(0, actor.voidBuffTimer - dt);
+    }
+    if (actor.animeTimer <= 0) return;
+
+    actor.animeTimer = Math.max(0, actor.animeTimer - dt);
+    if (Math.random() < dt * 14) {
+      this.spawnBurst(
+        actor.x + (Math.random() - 0.5) * 32,
+        ARENA_GROUND_Y - 36 - Math.random() * 56,
+        '#c084fc',
+        1
+      );
     }
 
-    if (this.matchTimerSec <= 0) {
-      const playerPct = this.player.hp / this.player.maxHp;
-      const enemyPct =
-        this.enemies.reduce((acc, e) => acc + e.hp, 0) /
-        this.enemies.reduce((acc, e) => acc + e.maxHp, 0);
-      const win = playerPct >= enemyPct;
-      this.pendingOutcome = {
-        outcome: win ? 'victory' : 'defeat',
-        reason: win ? null : 'Time expired with raiders holding higher vitality.',
-      };
-      this.finishDelayTimer = 0.9;
+    if (actor.state === 'run_dash' || actor.state === 'backdash') {
+      const side = actor.isPlayer ? 'player' : 'opponent';
+      const tracker = this.ninjaSlashTrackers[side];
+      tracker.timer -= dt;
+      while (tracker.timer <= 0 && tracker.count < 2) {
+        tracker.timer += SUPER_CONSTANTS.M_NINJA_DASH_SLASH_INTERVAL;
+        tracker.count += 1;
+        this.executeNinjaDashSlash(actor, target);
+      }
+    }
+
+    if (actor.animeTimer <= 0) {
+      this.setCallout(`${actor.name.toUpperCase()} NORMAL FORM`);
+      this.spawnBurst(actor.x, ARENA_GROUND_Y - 68, '#facc15', 12);
     }
   }
 
@@ -1294,6 +1188,9 @@ export class DetourGameEngine {
     const fx = this.activeSuper;
     if (!fx) return;
     fx.timer -= dt;
+
+    const caster = fx.owner === 'player' ? this.player : this.opponent;
+    const target = fx.owner === 'player' ? this.opponent : this.player;
 
     if (fx.charId === 'J') {
       const progress = 1 - fx.timer / fx.duration;
@@ -1303,12 +1200,10 @@ export class DetourGameEngine {
       );
       if (expectedStrikes > fx.thunderStrikesDone) {
         fx.thunderStrikesDone = expectedStrikes;
-        const alive = this.enemies.filter((e) => !e.isDead);
-        if (alive.length > 0) {
-          const target = alive[(expectedStrikes - 1) % alive.length];
+        if (!target.isDead) {
           const side = expectedStrikes % 2 === 0 ? -1 : 1;
-          this.player.x = clamp(target.x + side * 52, ARENA_LEFT_BOUND, ARENA_RIGHT_BOUND);
-          this.player.facing = target.x >= this.player.x ? 1 : -1;
+          caster.x = clamp(target.x + side * 52, ARENA_LEFT_BOUND, ARENA_RIGHT_BOUND);
+          caster.facing = target.x >= caster.x ? 1 : -1;
 
           const dmg = SUPER_CONSTANTS.J_THUNDER_PER_STRIKE_DMG;
           target.hp = Math.max(0, target.hp - dmg);
@@ -1317,17 +1212,21 @@ export class DetourGameEngine {
           target.stateTimer = target.hp <= 0 ? 99 : 0.25;
           target.stateDuration = target.stateTimer;
           target.isDead = target.hp <= 0;
-          this.totalDamageDealt += dmg;
-          this.comboCount += 1;
-          this.comboResetTimer = 1.6;
-          this.maxCombo = Math.max(this.maxCombo, this.comboCount);
-          this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.35);
+          target.superMeter = gainSuperMeter(target.superMeter, 4);
+
+          if (caster.isPlayer) {
+            this.totalDamageDealt += dmg;
+            this.comboCount += 1;
+            this.comboResetTimer = 1.6;
+            this.maxCombo = Math.max(this.maxCombo, this.comboCount);
+          }
+          this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.32);
           audio.playHit('medium');
           this.spawnBurst(target.x, ARENA_GROUND_Y - 68, '#38bdf8', 14);
           this.slashEffects.push({
             x: target.x,
             y: ARENA_GROUND_Y - 68,
-            facing: this.player.facing,
+            facing: caster.facing,
             kind: 'thunder',
             color: '#38bdf8',
             timer: 0.28,
@@ -1348,157 +1247,167 @@ export class DetourGameEngine {
           this.shakeTrauma = 1.0;
           this.hitstopTimer = 0.08;
           audio.playHit('heavy');
-          const alive = this.enemies.filter((e) => !e.isDead);
-          const craterX =
-            alive.length > 0
-              ? alive.reduce((acc, e) => acc + e.x, 0) / alive.length
-              : this.player.x + this.player.facing * 180;
+          const craterX = !target.isDead ? target.x : caster.x + caster.facing * 180;
           this.spawnGroundDecal(craterX, 175, 'crater', '#2dd4bf', 3.4);
 
-          for (const e of this.enemies) {
-            if (e.isDead) continue;
+          if (!target.isDead) {
             const dmg = SUPER_CONSTANTS.P_MOON_FIXED_DMG;
-            e.hp = Math.max(0, e.hp - dmg);
-            e.isDead = e.hp <= 0;
-            e.state = e.isDead ? 'ko' : 'launch';
-            e.stateTimer = e.isDead ? 99 : 0.85;
-            e.stateDuration = e.stateTimer;
-            e.vy = 380;
-            e.airY = 12;
-            e.vx = (e.x >= this.player.x ? 1 : -1) * 160;
-            e.hitFlash = 0.24;
-            this.totalDamageDealt += dmg;
-            this.comboCount += 1;
-            this.comboResetTimer = 1.8;
-            this.maxCombo = Math.max(this.maxCombo, this.comboCount);
-            this.spawnBurst(e.x, ARENA_GROUND_Y - 52, '#2dd4bf', 22);
-            this.spawnDamagePopup(e.x, ARENA_GROUND_Y - 160, `-${dmg}`, '#5eead4', true);
+            target.hp = Math.max(0, target.hp - dmg);
+            target.isDead = target.hp <= 0;
+            target.state = target.isDead ? 'ko' : 'launch';
+            target.stateTimer = target.isDead ? 99 : 0.85;
+            target.stateDuration = target.stateTimer;
+            target.vy = 360;
+            target.airY = 12;
+            target.vx = (target.x >= caster.x ? 1 : -1) * 160;
+            target.hitFlash = 0.24;
+            target.superMeter = gainSuperMeter(target.superMeter, METER_GAIN.DAMAGE_TAKEN * 2);
+            if (caster.isPlayer) {
+              this.totalDamageDealt += dmg;
+              this.comboCount += 1;
+              this.comboResetTimer = 1.8;
+              this.maxCombo = Math.max(this.maxCombo, this.comboCount);
+            }
+            this.spawnBurst(target.x, ARENA_GROUND_Y - 52, '#2dd4bf', 22);
+            this.spawnDamagePopup(target.x, ARENA_GROUND_Y - 160, `-${dmg}`, '#5eead4', true);
           }
         }
       }
     } else if (fx.charId === 'S') {
       const progress = 1 - fx.timer / fx.duration;
-      fx.smashFistScale = 1.1 + Math.sin(Math.min(1, progress * 1.4) * Math.PI * 0.5) * 2.3;
+      fx.smashFistScale = 1.25 + Math.sin(Math.min(1, progress * 1.35) * Math.PI * 0.5) * 1.95;
       if (!fx.smashImpacted && progress >= 0.52) {
         fx.smashImpacted = true;
-        this.player.vy = -520;
+        caster.vy = -540;
         this.shakeTrauma = 1.0;
-        this.hitstopTimer = 0.1;
+        this.hitstopTimer = 0.11;
         audio.playHit('heavy');
-        this.spawnGroundDecal(this.player.x + this.player.facing * 48, 195, 'crater', '#a3e635', 3.8);
-        for (const e of this.enemies) {
-          if (e.isDead) continue;
-          if (Math.abs(e.x - this.player.x) <= 230) {
-            const dmg = SUPER_CONSTANTS.S_ULTIMATE_SMASH_DMG;
-            e.hp = Math.max(0, e.hp - dmg);
-            e.isDead = e.hp <= 0;
-            e.state = e.isDead ? 'ko' : 'launch';
-            e.stateTimer = e.isDead ? 99 : 0.95;
-            e.stateDuration = e.stateTimer;
-            e.vy = 450;
-            e.airY = 14;
-            e.vx = this.player.facing * 280;
-            e.hitFlash = 0.28;
+        const impactX = caster.x + caster.facing * 50;
+        this.spawnGroundDecal(impactX, 205, 'crater', '#a3e635', 3.8);
+        this.spawnBurst(impactX, ARENA_GROUND_Y - 14, '#fef08a', 20);
+        this.spawnBurst(impactX, ARENA_GROUND_Y - 26, '#84cc16', 18);
+        this.slashEffects.push({
+          x: impactX,
+          y: ARENA_GROUND_Y - 38,
+          facing: caster.facing,
+          kind: 'heavy_punch',
+          color: '#a3e635',
+          timer: 0.3,
+          duration: 0.3,
+          scale: 1.75,
+        });
+        if (!target.isDead && Math.abs(target.x - caster.x) <= 220) {
+          const dmg = SUPER_CONSTANTS.S_ULTIMATE_SMASH_DMG;
+          target.hp = Math.max(0, target.hp - dmg);
+          target.isDead = target.hp <= 0;
+          target.state = target.isDead ? 'ko' : 'launch';
+          target.stateTimer = target.isDead ? 99 : 0.92;
+          target.stateDuration = target.stateTimer;
+          target.vy = 430;
+          target.airY = 14;
+          target.vx = caster.facing * 260;
+          target.hitFlash = 0.28;
+          target.superMeter = gainSuperMeter(target.superMeter, METER_GAIN.DAMAGE_TAKEN * 2);
+          if (caster.isPlayer) {
             this.totalDamageDealt += dmg;
             this.comboCount += 1;
             this.comboResetTimer = 1.9;
             this.maxCombo = Math.max(this.maxCombo, this.comboCount);
-            this.spawnBurst(e.x, ARENA_GROUND_Y - 58, '#84cc16', 26);
-            this.spawnDamagePopup(e.x, ARENA_GROUND_Y - 166, `-${dmg}`, '#bef264', true);
           }
-        }
-      }
-    } else if (fx.charId === 'M') {
-      // Manu - ANIME AWAKENING: 10s purple aura transformation + rapid ninja slashes on dash
-      if (Math.random() < dt * 14) {
-        this.spawnBurst(this.player.x + (Math.random() - 0.5) * 32, ARENA_GROUND_Y - 36 - Math.random() * 56, '#c084fc', 1);
-      }
-      if (this.player.state === 'run_dash' || this.player.state === 'backdash') {
-        fx.ninjaSlashTimer = (fx.ninjaSlashTimer ?? 0) - dt;
-        while ((fx.ninjaSlashTimer ?? 0) <= 0 && (fx.ninjaSlashCount ?? 0) < 3) {
-          fx.ninjaSlashTimer = (fx.ninjaSlashTimer ?? 0) + SUPER_CONSTANTS.M_NINJA_DASH_SLASH_INTERVAL;
-          fx.ninjaSlashCount = (fx.ninjaSlashCount ?? 0) + 1;
-          this.executeManuNinjaDashSlash();
+          this.spawnBurst(target.x, ARENA_GROUND_Y - 58, '#84cc16', 24);
+          this.spawnDamagePopup(target.x, ARENA_GROUND_Y - 166, `-${dmg}`, '#bef264', true);
         }
       }
     }
 
     if (fx.timer <= 0) {
-      const wasManu = fx.charId === 'M';
       this.activeSuper = null;
-      if (this.player.state === 'super_exec') {
-        this.player.state = 'idle';
-      }
-      if (wasManu) {
-        this.setCallout('BACK TO NORMAL');
-        this.spawnBurst(this.player.x, ARENA_GROUND_Y - 68, '#facc15', 12);
+      if (caster.state === 'super_exec') {
+        caster.state = 'idle';
       }
     }
   }
 
-  private executeManuNinjaDashSlash(): void {
-    const p = this.player;
+  private executeNinjaDashSlash(attacker: FighterActor, defender: FighterActor): void {
     audio.playNinjaSlash();
     this.slashEffects.push({
-      x: p.x + p.facing * 26,
-      y: ARENA_GROUND_Y - p.airY - 70,
-      facing: p.facing,
+      x: attacker.x + attacker.facing * 26,
+      y: ARENA_GROUND_Y - attacker.airY - 70,
+      facing: attacker.facing,
       kind: 'ninja_slash',
       color: '#c084fc',
       timer: 0.24,
       duration: 0.24,
       scale: 1.25,
     });
-    this.spawnBurst(p.x + p.facing * 28, ARENA_GROUND_Y - p.airY - 68, '#e879f9', 7);
+    this.spawnBurst(attacker.x + attacker.facing * 28, ARENA_GROUND_Y - attacker.airY - 68, '#e879f9', 7);
 
-    for (let i = 0; i < this.enemies.length; i++) {
-      const e = this.enemies[i];
-      if (e.isDead) continue;
-      if (
-        Math.abs(e.x - p.x) <= SUPER_CONSTANTS.M_NINJA_DASH_SLASH_RANGE &&
-        Math.abs(e.airY - p.airY) <= 105
-      ) {
-        const res = resolveNinjaDashSlash({
-          attackerFacing: p.facing,
-          defender: e,
-          comboCount: this.comboCount,
-        });
-        this.enemies[i] = res.defender;
-        if (res.outcome === 'hit') {
+    if (defender.isDead) return;
+    if (
+      Math.abs(defender.x - attacker.x) <= SUPER_CONSTANTS.M_NINJA_DASH_SLASH_RANGE &&
+      Math.abs(defender.airY - attacker.airY) <= 105
+    ) {
+      const res = resolveNinjaDashSlash({
+        attackerFacing: attacker.facing,
+        defender,
+        comboCount: attacker.isPlayer ? this.comboCount : 0,
+      });
+      if (defender.isPlayer) this.player = res.defender;
+      else this.opponent = res.defender;
+
+      if (res.outcome === 'blocked') {
+        audio.playBlock();
+        this.spawnBurst(defender.x, ARENA_GROUND_Y - 72, '#38bdf8', 7);
+        this.spawnDamagePopup(defender.x, ARENA_GROUND_Y - 140, `-${res.damage}`, '#93c5fd', false);
+      } else if (res.outcome === 'hit') {
+        if (attacker.isPlayer) {
           this.totalDamageDealt += res.damage;
           this.comboCount += 1;
           this.comboResetTimer = 1.6;
           this.maxCombo = Math.max(this.maxCombo, this.comboCount);
-          this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.25);
-          this.hitstopTimer = 0.025;
-          if (res.callout) this.setCallout(res.callout);
-          this.spawnBurst(e.x, ARENA_GROUND_Y - e.airY - 68, '#e879f9', 12);
-          this.spawnDamagePopup(e.x, ARENA_GROUND_Y - e.airY - 152, `-${res.damage}`, '#f0abfc', true);
+        } else {
+          this.comboCount = 0;
         }
+        const updatedDef = defender.isPlayer ? this.player : this.opponent;
+        updatedDef.superMeter = gainSuperMeter(updatedDef.superMeter, 6);
+        this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.22);
+        this.hitstopTimer = 0.025;
+        if (res.callout) this.setCallout(res.callout);
+        this.spawnBurst(defender.x, ARENA_GROUND_Y - defender.airY - 68, '#e879f9', 12);
+        this.spawnDamagePopup(defender.x, ARENA_GROUND_Y - defender.airY - 152, `-${res.damage}`, '#f0abfc', true);
       }
     }
   }
 
+  private updateCommonFighterTimers(actor: FighterActor, dt: number): void {
+    actor.hitFlash = Math.max(0, actor.hitFlash - dt);
+    actor.invulnTimer = Math.max(0, actor.invulnTimer - dt);
+    actor.parryWindowTimer = Math.max(0, actor.parryWindowTimer - dt);
+    actor.voidStunTimer = Math.max(0, actor.voidStunTimer - dt);
+    actor.animTime += dt;
+
+    if (actor.state !== 'block_stand' && actor.state !== 'block_crouch') {
+      actor.guardMeter = clamp(actor.guardMeter + 9 * dt, 0, 100);
+    }
+    actor.dizzyMeter = Math.max(0, actor.dizzyMeter - 6 * dt);
+  }
+
   private updatePlayerFighter(dt: number): void {
     const p = this.player;
-    const prof = CHARACTERS[this.selectedCharacter];
-    const voidBoost = this.activeSuper?.charId === 'N';
-    const animeBoost = this.activeSuper?.charId === 'M';
+    const prof = CHARACTERS[p.charId];
+    const voidBoost = p.voidBuffTimer > 0;
+    const animeBoost = p.animeTimer > 0;
     const moveSpeedMult = animeBoost ? SUPER_CONSTANTS.M_ANIME_MOVE_SPEED_MULT : 1;
 
-    p.hitFlash = Math.max(0, p.hitFlash - dt);
-    p.invulnTimer = Math.max(0, p.invulnTimer - dt);
-    p.parryWindowTimer = Math.max(0, p.parryWindowTimer - dt);
-    p.animTime += dt;
-
-    if (p.state !== 'block_stand' && p.state !== 'block_crouch') {
-      p.guardMeter = clamp(p.guardMeter + 9 * dt, 0, 100);
-    }
-    p.dizzyMeter = Math.max(0, p.dizzyMeter - 6 * dt);
-
+    this.updateCommonFighterTimers(p, dt);
     this.stepActorPhysics(p, dt);
 
     if (p.isDead || p.state === 'ko' || p.state === 'victory') return;
+
+    if (p.voidStunTimer > 0) {
+      p.vx = 0;
+      return;
+    }
 
     if (p.state === 'super_exec') {
       p.stateTimer -= dt;
@@ -1524,11 +1433,12 @@ export class DetourGameEngine {
       'run_dash',
       'backdash',
       'turnaround',
+      'look_up',
     ];
     if (lockedStates.includes(p.state)) {
       p.stateTimer -= dt;
       if (p.state === 'run_dash') {
-        if (this.tryStartAttackOrThrow(voidBoost, animeBoost)) return;
+        if (this.tryStartPlayerAttackOrThrow(voidBoost, animeBoost)) return;
       }
       if (p.stateTimer <= 0) {
         if (p.state === 'ground_bounce') {
@@ -1555,19 +1465,19 @@ export class DetourGameEngine {
 
       if (!p.moveHitConnected && elapsed >= timing.startupSec && elapsed <= timing.startupSec + timing.activeSec) {
         if (p.activeMove === 'throw_start') {
-          this.resolvePlayerThrow();
+          this.resolveActorThrow(p, this.opponent);
         } else {
-          this.resolvePlayerAttack(p.activeMove, voidBoost, animeBoost);
+          this.resolveActorAttack(p, this.opponent, p.activeMove, voidBoost, animeBoost);
         }
       }
 
-      if (this.moveCancelable && this.tryStartAttackOrThrow(voidBoost, animeBoost, true)) {
+      if (p.moveCancelable && this.tryStartPlayerAttackOrThrow(voidBoost, animeBoost, true)) {
         return;
       }
 
       if (p.stateTimer <= 0) {
         p.activeMove = null;
-        this.moveCancelable = false;
+        p.moveCancelable = false;
         p.state = p.airY > 0 ? 'jump' : 'idle';
       }
       return;
@@ -1581,9 +1491,8 @@ export class DetourGameEngine {
 
     const moveX = (rightHeld ? 1 : 0) - (leftHeld ? 1 : 0);
 
-    const nearest = this.getNearestLivingEnemy(p);
-    if (p.airY <= 0 && nearest) {
-      const desiredFacing: 1 | -1 = nearest.x >= p.x ? 1 : -1;
+    if (p.airY <= 0 && !this.opponent.isDead) {
+      const desiredFacing: 1 | -1 = this.opponent.x >= p.x ? 1 : -1;
       if (desiredFacing !== p.facing) {
         p.facing = desiredFacing;
         p.state = 'turnaround';
@@ -1610,10 +1519,10 @@ export class DetourGameEngine {
 
     if (this.justPressed.has('KeyT') && p.airY <= 0) {
       p.state = 'taunt';
-      p.stateTimer = 0.55;
-      p.stateDuration = 0.55;
+      p.stateTimer = 0.52;
+      p.stateDuration = 0.52;
       p.vx = 0;
-      if (this.selectedCharacter === 'M') {
+      if (p.charId === 'M') {
         audio.playManuTaunt();
         this.setCallout('COME ON!');
         this.spawnDamagePopup(p.x, ARENA_GROUND_Y - 152, 'COME ON!', animeBoost ? '#e879f9' : prof.accentHex, false);
@@ -1625,7 +1534,7 @@ export class DetourGameEngine {
       return;
     }
 
-    if (this.tryStartAttackOrThrow(voidBoost, animeBoost)) {
+    if (this.tryStartPlayerAttackOrThrow(voidBoost, animeBoost)) {
       return;
     }
 
@@ -1648,11 +1557,10 @@ export class DetourGameEngine {
       return;
     }
 
-    const enemyThreatening = this.enemies.some(
-      (e) => !e.isDead && e.state === 'attack' && Math.abs(e.x - p.x) < 165
-    );
+    const oppThreatening =
+      !this.opponent.isDead && this.opponent.state === 'attack' && Math.abs(this.opponent.x - p.x) < 165;
     const holdingBack = moveX === -p.facing;
-    if (blockHeld || (holdingBack && enemyThreatening)) {
+    if (blockHeld || (holdingBack && oppThreatening)) {
       p.vx = 0;
       p.state = downHeld ? 'block_crouch' : 'block_stand';
       return;
@@ -1676,13 +1584,11 @@ export class DetourGameEngine {
     p.state = 'idle';
   }
 
-  private tryStartAttackOrThrow(voidBoost: boolean, animeBoost: boolean, onlyHigherCancel = false): boolean {
+  private tryStartPlayerAttackOrThrow(voidBoost: boolean, animeBoost: boolean, onlyHigherCancel = false): boolean {
     const p = this.player;
-    const prof = CHARACTERS[this.selectedCharacter];
     const downHeld = this.heldKeys.has('KeyS') || this.heldKeys.has('ArrowDown');
 
     let requested: FighterMoveId | null = null;
-
     if (p.airY > 0) {
       if (this.justPressed.has('KeyU') || this.justPressed.has('KeyJ')) requested = 'j_light';
       else if (this.justPressed.has('KeyI') || this.justPressed.has('KeyK')) requested = 'j_med';
@@ -1708,30 +1614,40 @@ export class DetourGameEngine {
     }
 
     if (!requested) return false;
+    return this.startActorMove(p, requested, voidBoost, animeBoost, onlyHigherCancel);
+  }
 
-    if (onlyHigherCancel && p.activeMove) {
+  private startActorMove(
+    actor: FighterActor,
+    moveId: FighterMoveId,
+    voidBoost: boolean,
+    animeBoost: boolean,
+    onlyHigherCancel = false
+  ): boolean {
+    if (onlyHigherCancel && actor.activeMove) {
       const tier = (m: FighterMoveId) =>
         m.includes('l') && !m.includes('heavy') ? 1 : m.includes('m') ? 2 : 3;
-      if (tier(requested) <= tier(p.activeMove)) return false;
+      if (tier(moveId) <= tier(actor.activeMove)) return false;
     }
 
-    const move = FIGHT_MOVES[requested];
+    const prof = CHARACTERS[actor.charId];
+    const move = FIGHT_MOVES[moveId];
     const timing = getScaledMoveTiming(move, prof.attackSpeedMult, voidBoost, animeBoost);
-    p.state = 'attack';
-    p.activeMove = requested;
-    p.moveHitConnected = false;
-    this.moveCancelable = false;
-    p.stateDuration = timing.totalSec;
-    p.stateTimer = timing.totalSec;
-    if (p.airY <= 0) {
-      p.vx = requested === 'overhead' || move.isHeavy ? p.facing * 95 : p.facing * 35;
+    actor.state = 'attack';
+    actor.activeMove = moveId;
+    actor.moveHitConnected = false;
+    actor.moveCancelable = false;
+    actor.stateDuration = timing.totalSec;
+    actor.stateTimer = timing.totalSec;
+    if (actor.airY <= 0) {
+      actor.vx = moveId === 'overhead' || move.isHeavy ? actor.facing * 92 : actor.facing * 35;
     }
-    this.spawnMoveSlash(p, requested);
+    this.spawnMoveSlash(actor, moveId);
     if (voidBoost || animeBoost) {
       this.slashEffects.push({
-        x: p.x + p.facing * 32,
-        y: ARENA_GROUND_Y - p.airY - 72,
-        facing: p.facing,
+        x: actor.x + actor.facing * 32,
+        y: ARENA_GROUND_Y - actor.airY - 72,
+        facing: actor.facing,
         kind: 'void',
         color: '#c084fc',
         timer: 0.24,
@@ -1743,175 +1659,228 @@ export class DetourGameEngine {
     return true;
   }
 
-  private resolvePlayerAttack(moveId: FighterMoveId, voidBoost: boolean, animeBoost: boolean): void {
-    const p = this.player;
-    const prof = CHARACTERS[this.selectedCharacter];
+  private resolveActorAttack(
+    attacker: FighterActor,
+    defender: FighterActor,
+    moveId: FighterMoveId,
+    voidBoost: boolean,
+    animeBoost: boolean
+  ): void {
+    if (defender.isDead) return;
+    const prof = CHARACTERS[attacker.charId];
     const move = FIGHT_MOVES[moveId];
+    const dx = defender.x - attacker.x;
+    const inRange = move.crossUp
+      ? Math.abs(dx) <= move.rangeX
+      : dx * attacker.facing >= -26 && Math.abs(dx) <= move.rangeX;
+    const yOk = Math.abs(defender.airY - attacker.airY) <= (moveId === 'chp' ? 145 : 95);
+    if (!inRange || !yOk) return;
 
-    for (let i = 0; i < this.enemies.length; i++) {
-      const e = this.enemies[i];
-      if (e.isDead) continue;
+    const res = resolveStrike({
+      attackerDamageMult: prof.damageMult,
+      attackerFacing: attacker.facing,
+      moveId,
+      defender,
+      voidBoost,
+      animeBoost,
+      comboCount: attacker.isPlayer ? this.comboCount : 0,
+    });
 
-      const dx = e.x - p.x;
-      const inRange = move.crossUp
-        ? Math.abs(dx) <= move.rangeX
-        : dx * p.facing >= -26 && Math.abs(dx) <= move.rangeX;
-      const yOk = Math.abs(e.airY - p.airY) <= (moveId === 'chp' ? 145 : 95);
-      if (!inRange || !yOk) continue;
+    if (defender.isPlayer) this.player = res.defender;
+    else this.opponent = res.defender;
 
-      const res = resolveStrike({
-        attackerDamageMult: prof.damageMult,
-        attackerFacing: p.facing,
-        moveId,
-        defender: e,
-        voidBoost,
-        animeBoost,
-        comboCount: this.comboCount,
-      });
-      this.enemies[i] = res.defender;
-      if (res.outcome === 'whiff') continue;
+    if (res.outcome === 'whiff') return;
 
-      p.moveHitConnected = true;
-      this.moveCancelable = res.outcome === 'hit' || res.outcome === 'blocked';
+    attacker.moveHitConnected = true;
+    attacker.moveCancelable = res.outcome === 'hit' || res.outcome === 'blocked';
+    const updatedDef = defender.isPlayer ? this.player : this.opponent;
+
+    if (attacker.isPlayer) {
       this.totalDamageDealt += res.damage;
+    }
 
-      if (res.outcome === 'parried') {
-        audio.playParry();
-        this.hitstopTimer = 0.08;
-        this.setCallout('PARRIED!');
-        this.spawnBurst(e.x, ARENA_GROUND_Y - 78, '#67e8f9', 14);
-        this.slashEffects.push({
-          x: e.x,
-          y: ARENA_GROUND_Y - 78,
-          facing: -p.facing as 1 | -1,
-          kind: 'parry',
-          color: '#67e8f9',
-          timer: 0.26,
-          duration: 0.26,
-          scale: 1.0,
-        });
-        this.spawnDamagePopup(e.x, ARENA_GROUND_Y - 150, 'PARRIED', '#67e8f9', true);
-      } else if (res.outcome === 'guard_break') {
-        audio.playGuardBreak();
-        this.hitstopTimer = 0.09;
-        this.shakeTrauma = 0.7;
-        this.setCallout('GUARD BREAK!');
-        this.spawnBurst(e.x, ARENA_GROUND_Y - 74, '#facc15', 18);
-        this.spawnDamagePopup(e.x, ARENA_GROUND_Y - 158, 'GUARD BREAK!', '#facc15', true);
-      } else if (res.outcome === 'blocked') {
-        audio.playBlock();
-        this.hitstopTimer = 0.03;
-        this.setCallout('BLOCKED');
-        this.spawnBurst(e.x, ARENA_GROUND_Y - 72, '#38bdf8', 7);
-        this.slashEffects.push({
-          x: e.x - p.facing * 12,
-          y: ARENA_GROUND_Y - 72,
-          facing: -p.facing as 1 | -1,
-          kind: 'guard',
-          color: '#38bdf8',
-          timer: 0.18,
-          duration: 0.18,
-          scale: 1.0,
-        });
-        this.spawnDamagePopup(e.x, ARENA_GROUND_Y - 142, `-${res.damage}`, '#93c5fd', false);
-      } else {
+    const attackerCharging = !voidBoost && !animeBoost;
+
+    if (res.outcome === 'parried') {
+      audio.playParry();
+      updatedDef.superMeter = gainSuperMeter(updatedDef.superMeter, METER_GAIN.PARRY_DEFENDER);
+      this.hitstopTimer = 0.08;
+      this.setCallout('PARRY!');
+      this.spawnBurst(updatedDef.x, ARENA_GROUND_Y - 78, '#67e8f9', 14);
+      this.slashEffects.push({
+        x: updatedDef.x,
+        y: ARENA_GROUND_Y - 78,
+        facing: -attacker.facing as 1 | -1,
+        kind: 'parry',
+        color: '#67e8f9',
+        timer: 0.26,
+        duration: 0.26,
+        scale: 1.0,
+      });
+      this.spawnDamagePopup(updatedDef.x, ARENA_GROUND_Y - 150, 'PARRY!', '#67e8f9', true);
+      attacker.state = 'hit_light_stand';
+      attacker.stateTimer = 0.34;
+      attacker.stateDuration = 0.34;
+      attacker.activeMove = null;
+      attacker.moveCancelable = false;
+    } else if (res.outcome === 'guard_break') {
+      audio.playGuardBreak();
+      if (attackerCharging) {
+        attacker.superMeter = gainSuperMeter(attacker.superMeter, METER_GAIN.HIT_HEAVY);
+      }
+      this.hitstopTimer = 0.09;
+      this.shakeTrauma = 0.7;
+      this.setCallout('GUARD BREAK!');
+      this.spawnBurst(updatedDef.x, ARENA_GROUND_Y - 74, '#facc15', 18);
+      this.spawnDamagePopup(updatedDef.x, ARENA_GROUND_Y - 158, 'GUARD BREAK!', '#facc15', true);
+    } else if (res.outcome === 'blocked') {
+      audio.playBlock();
+      if (attackerCharging) {
+        attacker.superMeter = gainSuperMeter(attacker.superMeter, METER_GAIN.BLOCK_ATTACKER);
+      }
+      updatedDef.superMeter = gainSuperMeter(updatedDef.superMeter, METER_GAIN.BLOCK_DEFENDER);
+      this.hitstopTimer = 0.03;
+      this.setCallout('BLOCKED');
+      this.spawnBurst(updatedDef.x, ARENA_GROUND_Y - 72, '#38bdf8', 7);
+      this.slashEffects.push({
+        x: updatedDef.x - attacker.facing * 12,
+        y: ARENA_GROUND_Y - 72,
+        facing: -attacker.facing as 1 | -1,
+        kind: 'guard',
+        color: '#38bdf8',
+        timer: 0.18,
+        duration: 0.18,
+        scale: 1.0,
+      });
+      this.spawnDamagePopup(updatedDef.x, ARENA_GROUND_Y - 142, `-${res.damage}`, '#93c5fd', false);
+    } else {
+      if (attacker.isPlayer) {
         this.comboCount += 1;
         this.comboResetTimer = 1.6;
         this.maxCombo = Math.max(this.maxCombo, this.comboCount);
-        this.superCooldown = Math.max(0, this.superCooldown - 0.35);
-        this.hitstopTimer = move.isHeavy ? 0.075 : 0.038;
-        this.shakeTrauma = Math.min(1, this.shakeTrauma + (move.isHeavy ? 0.52 : 0.22));
-        audio.playHit(move.isHeavy ? 'heavy' : move.damage >= 22 ? 'medium' : 'light');
-        if (res.callout) this.setCallout(res.callout);
-        this.spawnBurst(
-          e.x,
-          ARENA_GROUND_Y - e.airY - 68,
-          voidBoost || animeBoost ? '#c084fc' : move.isHeavy ? '#facc15' : '#fef08a',
-          move.isHeavy ? 16 : 9
-        );
-        this.spawnDamagePopup(
-          e.x,
-          ARENA_GROUND_Y - e.airY - 148,
-          `-${res.damage}`,
-          voidBoost || animeBoost ? '#e879f9' : move.isHeavy ? '#facc15' : '#ffffff',
-          Boolean(move.isHeavy)
-        );
-        if (move.isSweep || move.knockdown) {
-          this.spawnGroundDecal(e.x, 48, 'skid', 'rgba(15, 23, 42, 0.7)', 1.8);
-        }
+      } else {
+        this.comboCount = 0;
+      }
+
+      if (attackerCharging) {
+        const gain = move.isHeavy
+          ? METER_GAIN.HIT_HEAVY
+          : move.damage >= 22
+          ? METER_GAIN.HIT_MED
+          : METER_GAIN.HIT_LIGHT;
+        attacker.superMeter = gainSuperMeter(attacker.superMeter, gain);
+      }
+      updatedDef.superMeter = gainSuperMeter(updatedDef.superMeter, METER_GAIN.DAMAGE_TAKEN);
+
+      this.hitstopTimer = move.isHeavy ? 0.072 : 0.038;
+      this.shakeTrauma = Math.min(1, this.shakeTrauma + (move.isHeavy ? 0.48 : 0.2));
+      audio.playHit(move.isHeavy ? 'heavy' : move.damage >= 22 ? 'medium' : 'light');
+      if (res.callout) this.setCallout(res.callout);
+      this.spawnBurst(
+        updatedDef.x,
+        ARENA_GROUND_Y - updatedDef.airY - 68,
+        voidBoost || animeBoost ? '#c084fc' : move.isHeavy ? '#facc15' : '#fef08a',
+        move.isHeavy ? 15 : 9
+      );
+      this.spawnDamagePopup(
+        updatedDef.x,
+        ARENA_GROUND_Y - updatedDef.airY - 148,
+        `-${res.damage}`,
+        voidBoost || animeBoost ? '#e879f9' : attacker.isPlayer ? '#fef08a' : '#f87171',
+        Boolean(move.isHeavy)
+      );
+      if (move.isSweep || move.knockdown) {
+        this.spawnGroundDecal(updatedDef.x, 48, 'skid', 'rgba(15, 23, 42, 0.7)', 1.8);
       }
     }
   }
 
-  private resolvePlayerThrow(): void {
-    const p = this.player;
-    const prof = CHARACTERS[this.selectedCharacter];
-    const target = this.getNearestLivingEnemy(p);
-    if (!target || Math.abs(target.x - p.x) > FIGHT_MOVES.throw_start.rangeX) {
-      p.moveHitConnected = true;
-      p.state = 'throw_whiff';
-      p.stateTimer = 0.28;
-      p.stateDuration = 0.28;
-      p.activeMove = null;
+  private resolveActorThrow(attacker: FighterActor, defender: FighterActor): void {
+    const prof = CHARACTERS[attacker.charId];
+    if (defender.isDead || Math.abs(defender.x - attacker.x) > FIGHT_MOVES.throw_start.rangeX) {
+      attacker.moveHitConnected = true;
+      attacker.state = 'throw_whiff';
+      attacker.stateTimer = 0.28;
+      attacker.stateDuration = 0.28;
+      attacker.activeMove = null;
       return;
     }
 
     const res = resolveThrowAttempt({
-      attackerFacing: p.facing,
+      attackerFacing: attacker.facing,
       attackerDamageMult: prof.damageMult,
-      defender: target,
+      defender,
     });
-    const idx = this.enemies.findIndex((e) => e.id === target.id);
-    if (idx >= 0) this.enemies[idx] = res.defender;
+    if (defender.isPlayer) this.player = res.defender;
+    else this.opponent = res.defender;
 
     if (res.outcome === 'teched') {
-      p.moveHitConnected = true;
-      p.state = 'throw_tech';
-      p.stateTimer = 0.34;
-      p.stateDuration = 0.34;
-      p.vx = -p.facing * 240;
-      p.activeMove = null;
+      attacker.moveHitConnected = true;
+      attacker.state = 'throw_tech';
+      attacker.stateTimer = 0.34;
+      attacker.stateDuration = 0.34;
+      attacker.vx = -attacker.facing * 240;
+      attacker.activeMove = null;
       audio.playParry();
       this.setCallout('THROW TECH!');
-      this.spawnBurst((p.x + target.x) / 2, ARENA_GROUND_Y - 72, '#38bdf8', 14);
-      this.spawnDamagePopup((p.x + target.x) / 2, ARENA_GROUND_Y - 152, 'TECH!', '#67e8f9', true);
+      this.spawnBurst((attacker.x + defender.x) / 2, ARENA_GROUND_Y - 72, '#38bdf8', 14);
+      this.spawnDamagePopup((attacker.x + defender.x) / 2, ARENA_GROUND_Y - 152, 'TECH!', '#67e8f9', true);
     } else if (res.outcome === 'thrown') {
-      p.moveHitConnected = true;
-      p.state = 'throw_exec';
-      p.stateTimer = 0.38;
-      p.stateDuration = 0.38;
-      p.activeMove = null;
-      this.totalDamageDealt += res.damage;
-      this.comboCount += 1;
-      this.comboResetTimer = 1.6;
-      this.maxCombo = Math.max(this.maxCombo, this.comboCount);
+      attacker.moveHitConnected = true;
+      attacker.state = 'throw_exec';
+      attacker.stateTimer = 0.38;
+      attacker.stateDuration = 0.38;
+      attacker.activeMove = null;
+      attacker.superMeter = gainSuperMeter(attacker.superMeter, METER_GAIN.THROW);
+      const updatedDef = defender.isPlayer ? this.player : this.opponent;
+      updatedDef.superMeter = gainSuperMeter(updatedDef.superMeter, METER_GAIN.DAMAGE_TAKEN);
+
+      if (attacker.isPlayer) {
+        this.totalDamageDealt += res.damage;
+        this.comboCount += 1;
+        this.comboResetTimer = 1.6;
+        this.maxCombo = Math.max(this.maxCombo, this.comboCount);
+      } else {
+        this.comboCount = 0;
+      }
       this.shakeTrauma = 0.55;
       audio.playThrow();
       this.setCallout('THROW!');
-      this.spawnBurst(target.x, ARENA_GROUND_Y - 66, '#facc15', 16);
-      this.spawnDamagePopup(target.x, ARENA_GROUND_Y - 152, `-${res.damage}`, '#facc15', true);
+      this.spawnBurst(defender.x, ARENA_GROUND_Y - 66, '#facc15', 16);
+      this.spawnDamagePopup(
+        defender.x,
+        ARENA_GROUND_Y - 152,
+        `-${res.damage}`,
+        attacker.isPlayer ? '#facc15' : '#f87171',
+        true
+      );
     }
   }
 
-  private updateEnemyFighter(e: FighterActor, idx: number, dt: number): void {
-    e.hitFlash = Math.max(0, e.hitFlash - dt);
-    e.invulnTimer = Math.max(0, e.invulnTimer - dt);
-    e.parryWindowTimer = Math.max(0, e.parryWindowTimer - dt);
-    e.voidStunTimer = Math.max(0, e.voidStunTimer - dt);
+  private updateOpponentFighter(dt: number): void {
+    const e = this.opponent;
+    const p = this.player;
+    const prof = CHARACTERS[e.charId];
+    const diff = DIFFICULTY_PROFILES[this.difficulty];
+    const voidBoost = e.voidBuffTimer > 0;
+    const animeBoost = e.animeTimer > 0;
+    const moveSpeedMult = animeBoost ? SUPER_CONSTANTS.M_ANIME_MOVE_SPEED_MULT : 1;
+
+    this.updateCommonFighterTimers(e, dt);
     e.aiBurstCooldown = Math.max(0, e.aiBurstCooldown - dt);
-    e.animTime += dt;
-
-    if (e.state !== 'block_stand' && e.state !== 'block_crouch') {
-      e.guardMeter = clamp(e.guardMeter + 7 * dt, 0, 100);
-    }
-    e.dizzyMeter = Math.max(0, e.dizzyMeter - 5 * dt);
-
+    e.aiJumpCooldown = Math.max(0, e.aiJumpCooldown - dt);
     this.stepActorPhysics(e, dt);
 
-    if (e.isDead || e.state === 'ko') return;
+    if (e.isDead || e.state === 'ko' || e.state === 'victory') return;
 
     if (e.voidStunTimer > 0) {
       e.vx = 0;
+      return;
+    }
+
+    if (e.state === 'super_exec') {
+      e.stateTimer -= dt;
+      if (e.stateTimer <= 0) e.state = 'idle';
       return;
     }
 
@@ -1926,7 +1895,13 @@ export class DetourGameEngine {
       'wakeup',
       'dizzy',
       'parry',
+      'dodge_roll',
+      'throw_whiff',
+      'throw_exec',
       'throw_tech',
+      'run_dash',
+      'backdash',
+      'turnaround',
       'look_up',
     ];
     if (lockedStates.includes(e.state)) {
@@ -1934,14 +1909,14 @@ export class DetourGameEngine {
       if (e.stateTimer <= 0) {
         if (e.state === 'ground_bounce') {
           e.state = 'knockdown';
-          e.stateTimer = 0.45;
-          e.stateDuration = 0.45;
+          e.stateTimer = 0.42;
+          e.stateDuration = 0.42;
         } else if (e.state === 'knockdown') {
           e.state = 'wakeup';
-          e.stateTimer = 0.3;
-          e.stateDuration = 0.3;
-          e.invulnTimer = 0.36;
-          e.vx = -e.facing * 120;
+          e.stateTimer = 0.28;
+          e.stateDuration = 0.28;
+          e.invulnTimer = 0.34;
+          e.vx = -e.facing * 100;
         } else {
           e.state = 'idle';
         }
@@ -1949,130 +1924,164 @@ export class DetourGameEngine {
       return;
     }
 
-    const cfg = e.enemyKind === 'enforcer' ? ENEMY_CONFIGS.enforcer : ENEMY_CONFIGS.raider;
-
     if (e.state === 'attack' && e.activeMove) {
       const move = FIGHT_MOVES[e.activeMove];
-      const timing = getScaledMoveTiming(move, cfg.attackSpeedMult);
+      const timing = getScaledMoveTiming(move, prof.attackSpeedMult, voidBoost, animeBoost);
       e.stateTimer -= dt;
       const elapsed = timing.totalSec - e.stateTimer;
       if (!e.moveHitConnected && elapsed >= timing.startupSec && elapsed <= timing.startupSec + timing.activeSec) {
-        e.moveHitConnected = true;
-        const dx = this.player.x - e.x;
-        if (dx * e.facing >= -24 && Math.abs(dx) <= move.rangeX && Math.abs(this.player.airY - e.airY) <= 92) {
-          const res = resolveStrike({
-            attackerDamageMult: cfg.damageMult,
-            attackerFacing: e.facing,
-            moveId: e.activeMove,
-            defender: this.player,
-            comboCount: 0,
-          });
-          this.player = res.defender;
-          if (res.outcome === 'parried') {
-            audio.playParry();
-            this.superCooldown = Math.max(0, this.superCooldown - 2.0);
-            this.hitstopTimer = 0.08;
-            this.setCallout('PARRY!');
-            this.spawnBurst(this.player.x + this.player.facing * 24, ARENA_GROUND_Y - 76, '#67e8f9', 16);
-            this.slashEffects.push({
-              x: this.player.x + this.player.facing * 24,
-              y: ARENA_GROUND_Y - 76,
-              facing: this.player.facing,
-              kind: 'parry',
-              color: '#67e8f9',
-              timer: 0.28,
-              duration: 0.28,
-              scale: 1.15,
-            });
-            this.spawnDamagePopup(this.player.x, ARENA_GROUND_Y - 156, 'PARRY!', '#67e8f9', true);
-            e.state = 'hit_light_stand';
-            e.stateTimer = 0.36;
-            e.stateDuration = 0.36;
-            e.activeMove = null;
+        if (e.activeMove === 'throw_start') {
+          this.resolveActorThrow(e, p);
+        } else {
+          this.resolveActorAttack(e, p, e.activeMove, voidBoost, animeBoost);
+        }
+      }
+
+      // Combo cancel chain on higher difficulties (evaluate once per connected hit)
+      if (e.moveCancelable) {
+        e.moveCancelable = false;
+        if (!p.isDead && Math.abs(p.x - e.x) <= 110 && Math.random() < diff.comboChainChance) {
+          const followUp: FighterMoveId | null =
+            e.activeMove === 'lp' || e.activeMove === 'clp' || e.activeMove === 'lk' || e.activeMove === 'clk'
+              ? Math.random() < 0.55
+                ? 'mp'
+                : 'cmk'
+              : e.activeMove === 'mp' || e.activeMove === 'mk' || e.activeMove === 'cmp' || e.activeMove === 'cmk'
+              ? Math.random() < 0.5
+                ? 'hk'
+                : 'chk'
+              : null;
+          if (followUp && this.startActorMove(e, followUp, voidBoost, animeBoost, true)) {
             return;
-          } else if (res.outcome === 'guard_break') {
-            audio.playGuardBreak();
-            this.hitstopTimer = 0.08;
-            this.shakeTrauma = 0.7;
-            this.setCallout('GUARD BROKEN!');
-            this.spawnBurst(this.player.x, ARENA_GROUND_Y - 74, '#ef4444', 16);
-            this.spawnDamagePopup(this.player.x, ARENA_GROUND_Y - 158, 'GUARD BROKEN!', '#f87171', true);
-          } else if (res.outcome === 'blocked') {
-            audio.playBlock();
-            this.hitstopTimer = 0.03;
-            this.spawnBurst(this.player.x + this.player.facing * 24, ARENA_GROUND_Y - 72, '#38bdf8', 7);
-            this.slashEffects.push({
-              x: this.player.x + this.player.facing * 22,
-              y: ARENA_GROUND_Y - 72,
-              facing: this.player.facing,
-              kind: 'guard',
-              color: '#38bdf8',
-              timer: 0.2,
-              duration: 0.2,
-              scale: 1.0,
-            });
-          } else if (res.outcome === 'hit') {
-            this.comboCount = 0;
-            this.hitstopTimer = move.isHeavy ? 0.07 : 0.04;
-            this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.45);
-            audio.playHit(move.isHeavy ? 'heavy' : 'medium');
-            this.spawnBurst(this.player.x, ARENA_GROUND_Y - this.player.airY - 68, '#ef4444', 14);
-            this.spawnDamagePopup(this.player.x, ARENA_GROUND_Y - this.player.airY - 148, `-${res.damage}`, '#f87171', Boolean(move.isHeavy));
           }
         }
       }
+
       if (e.stateTimer <= 0) {
         e.activeMove = null;
-        e.state = 'idle';
+        e.moveCancelable = false;
+        e.state = e.airY > 0 ? 'jump' : 'idle';
       }
       return;
     }
 
-    e.facing = this.player.x >= e.x ? 1 : -1;
-    const dist = Math.abs(this.player.x - e.x);
-    const otherAttacking = this.enemies.some((other, oi) => oi !== idx && !other.isDead && other.state === 'attack');
+    if (e.airY > 0) {
+      e.state = 'jump';
+      e.jumpStage = getJumpStage(e.airY, e.vy, e.stateTimer, e.stateDuration);
+      if (!e.activeMove && e.vy < 120 && Math.abs(p.x - e.x) < 115 && Math.random() < 0.45) {
+        const airMove: FighterMoveId = Math.random() < 0.5 ? 'j_med' : 'j_heavy';
+        this.startActorMove(e, airMove, voidBoost, animeBoost);
+      }
+      return;
+    }
 
-    if (this.player.state === 'attack' && dist < 130 && e.aiThinkTimer <= 0.15) {
-      const roll = Math.random();
-      if (roll < 0.34) {
-        e.vx = 0;
-        e.state = this.player.activeMove?.startsWith('c') ? 'block_crouch' : 'block_stand';
-        e.aiThinkTimer = 0.24;
+    e.facing = p.x >= e.x ? 1 : -1;
+    const dist = Math.abs(p.x - e.x);
+    e.aiThinkTimer -= dt;
+
+    // 1. Throw-tech defense on Hard/Moderate
+    if (p.state === 'attack' && p.activeMove === 'throw_start' && dist < 86 && e.aiThinkTimer <= 0) {
+      if (Math.random() < diff.throwTechChance) {
+        this.startActorMove(e, 'throw_start', voidBoost, animeBoost);
+        e.aiThinkTimer = diff.reactionMinSec;
         return;
       }
     }
 
-    e.aiThinkTimer -= dt;
-    const desiredDist = idx === 0 ? 78 : 132;
-    if (dist > desiredDist + 16) {
-      e.vx = e.facing * cfg.walkSpeed;
-      e.walkCycle += dt * 3.5;
+    // 2. Reactive Guard / Parry defense
+    if (p.state === 'attack' && dist < 138 && e.aiThinkTimer <= 0) {
+      const pMove = p.activeMove ? FIGHT_MOVES[p.activeMove] : null;
+      if (pMove && pMove.isHeavy && Math.random() < diff.parryChance) {
+        e.parryWindowTimer = 0.2;
+        e.vx = 0;
+        e.state = 'block_stand';
+        e.aiThinkTimer = 0.22;
+        return;
+      }
+      if (Math.random() < diff.blockChance) {
+        const needsLow = pMove?.hitHeight === 'low';
+        const accurate = Math.random() < diff.crouchBlockAccuracy;
+        const chooseCrouch = accurate ? needsLow : Math.random() < 0.35;
+        e.vx = 0;
+        e.state = chooseCrouch ? 'block_crouch' : 'block_stand';
+        e.aiThinkTimer = diff.reactionMinSec + Math.random() * (diff.reactionMaxSec - diff.reactionMinSec);
+        return;
+      }
+    }
+
+    // 3. Anti-Air uppercut when player jumps in
+    if (p.airY > 30 && dist < 110 && e.aiThinkTimer <= 0 && e.aiBurstCooldown <= 0) {
+      if (Math.random() < diff.antiAirChance) {
+        this.startActorMove(e, 'chp', voidBoost, animeBoost);
+        e.aiBurstCooldown = diff.attackCooldownSec;
+        e.aiThinkTimer = diff.reactionMaxSec;
+        return;
+      }
+    }
+
+    // 4. Super Activation when meter hits 100%
+    if (e.superMeter >= 100 && !this.activeSuper && e.aiThinkTimer <= 0) {
+      const effectiveRange = e.charId === 'P' ? 320 : e.charId === 'M' ? 280 : 175;
+      if (dist <= effectiveRange && Math.random() < diff.superEagerness) {
+        if (this.tryTriggerActorSuper(e, p)) return;
+      }
+    }
+
+    // 5. Spacing, dashes & jump-ins
+    const desiredDist = e.charId === 'S' ? 84 : e.charId === 'J' || e.charId === 'M' ? 72 : 80;
+    if (dist > 170 && e.aiThinkTimer <= 0 && Math.random() < diff.dashAggression * 0.45) {
+      this.triggerDirectionalDash(e, e.facing);
+      e.aiThinkTimer = 0.3;
+      return;
+    }
+
+    if (dist > 145 && dist < 260 && e.aiJumpCooldown <= 0 && e.aiThinkTimer <= 0 && Math.random() < diff.jumpChance * 0.35) {
+      e.state = 'jump';
+      e.jumpStage = 'startup';
+      e.vy = prof.jumpForce;
+      e.vx = e.facing * prof.walkSpeed * moveSpeedMult * 1.18;
+      e.airY = 2;
+      e.stateDuration = 0.55;
+      e.stateTimer = 0.55;
+      e.aiJumpCooldown = 2.6;
+      audio.playJump();
+      return;
+    }
+
+    if (dist > desiredDist + 18) {
+      e.vx = e.facing * prof.walkSpeed * moveSpeedMult;
+      e.walkCycle += dt * 3.6 * moveSpeedMult;
       e.state = 'walk_fwd';
-    } else if (dist < 48) {
-      e.vx = -e.facing * cfg.walkSpeed * 0.72;
-      e.walkCycle += dt * 3.0;
+    } else if (dist < 44) {
+      if (e.aiThinkTimer <= 0 && Math.random() < diff.dashAggression * 0.25) {
+        this.triggerDirectionalDash(e, (-e.facing) as 1 | -1);
+        e.aiThinkTimer = 0.28;
+        return;
+      }
+      e.vx = -e.facing * prof.walkSpeed * moveSpeedMult * 0.78;
+      e.walkCycle += dt * 3.1 * moveSpeedMult;
       e.state = 'walk_back';
     } else {
       e.vx = 0;
       e.state = 'idle';
     }
 
-    if (!otherAttacking && dist <= 104 && e.aiThinkTimer <= 0 && e.aiBurstCooldown <= 0) {
-      const pool: FighterMoveId[] =
-        dist < 76 ? ['lp', 'mp', 'clk', 'chk'] : ['mk', 'hp', 'overhead', 'hk'];
+    // 6. Attack selection
+    if (dist <= 114 && e.aiThinkTimer <= 0 && e.aiBurstCooldown <= 0) {
+      const playerGuarding = p.state === 'block_stand' || p.state === 'block_crouch';
+      let pool: FighterMoveId[];
+      if (dist <= 70 && playerGuarding && this.difficulty !== 'easy') {
+        pool = p.state === 'block_crouch' ? ['throw_start', 'overhead', 'lp'] : ['throw_start', 'chk', 'clk'];
+      } else if (dist < 78) {
+        pool = this.difficulty === 'easy' ? ['lp', 'lk', 'mp'] : ['lp', 'clp', 'clk', 'mp', 'chk'];
+      } else {
+        pool = this.difficulty === 'easy' ? ['mk', 'mp', 'hp'] : ['mk', 'cmk', 'hp', 'overhead', 'hk'];
+      }
+
       const chosen = pool[Math.floor(Math.random() * pool.length)];
-      const move = FIGHT_MOVES[chosen];
-      const timing = getScaledMoveTiming(move, cfg.attackSpeedMult);
-      e.state = 'attack';
-      e.activeMove = chosen;
-      e.moveHitConnected = false;
-      e.stateDuration = timing.totalSec;
-      e.stateTimer = timing.totalSec;
-      e.vx = e.facing * 45;
-      e.aiBurstCooldown = e.enemyKind === 'enforcer' ? 0.92 : 1.18;
-      e.aiThinkTimer = 0.35;
-      this.spawnMoveSlash(e, chosen);
-      audio.playStrike(move.isHeavy ? 'heavy' : 'light');
+      this.startActorMove(e, chosen, voidBoost, animeBoost);
+      e.aiBurstCooldown = diff.attackCooldownSec * (voidBoost || animeBoost ? 0.65 : 1);
+      e.aiThinkTimer = diff.reactionMinSec + Math.random() * (diff.reactionMaxSec - diff.reactionMinSec);
     }
   }
 
@@ -2119,60 +2128,66 @@ export class DetourGameEngine {
   }
 
   private resolvePushboxes(): void {
-    const minGap = 42;
-    for (const e of this.enemies) {
-      if (e.isDead || this.player.airY > 24 || e.airY > 24) continue;
-      const dx = e.x - this.player.x;
-      if (Math.abs(dx) < minGap) {
-        const push = (minGap - Math.abs(dx)) * 0.5;
-        const dir = dx >= 0 ? 1 : -1;
-        this.player.x = clamp(this.player.x - dir * push, ARENA_LEFT_BOUND, ARENA_RIGHT_BOUND);
-        e.x = clamp(e.x + dir * push, ARENA_LEFT_BOUND, ARENA_RIGHT_BOUND);
-      }
+    const minGap = 44;
+    if (this.player.isDead || this.opponent.isDead || this.player.airY > 24 || this.opponent.airY > 24) return;
+    const dx = this.opponent.x - this.player.x;
+    if (Math.abs(dx) < minGap) {
+      const push = (minGap - Math.abs(dx)) * 0.5;
+      const dir = dx >= 0 ? 1 : -1;
+      this.player.x = clamp(this.player.x - dir * push, ARENA_LEFT_BOUND, ARENA_RIGHT_BOUND);
+      this.opponent.x = clamp(this.opponent.x + dir * push, ARENA_LEFT_BOUND, ARENA_RIGHT_BOUND);
     }
   }
 
   private emitHud(force: boolean): void {
-    const prof = CHARACTERS[this.selectedCharacter];
+    const pProf = CHARACTERS[this.selectedCharacter];
+    const oProf = CHARACTERS[this.opponentCharacter];
+    const pActiveName =
+      this.player.animeTimer > 0
+        ? `ANIME MODE ${Math.max(0, this.player.animeTimer).toFixed(1)}s`
+        : this.activeSuper?.owner === 'player'
+        ? this.activeSuper.name
+        : null;
+    const oActiveName =
+      this.opponent.animeTimer > 0
+        ? `ANIME MODE ${Math.max(0, this.opponent.animeTimer).toFixed(1)}s`
+        : this.activeSuper?.owner === 'opponent'
+        ? this.activeSuper.name
+        : null;
+
     const snapshot: HudSnapshot = {
       gameState: this.gameState,
-      phase: this.phase,
+      roundPhase: this.roundPhase,
+      roundNumber: this.roundNumber,
+      roundWinsNeeded: ROUNDS_TO_WIN,
       selectedCharacter: this.selectedCharacter,
-      cutsceneIndex: this.cutsceneIndex,
-      cutsceneBeat:
-        this.phase === 'cutscene_intro' ? INTRO_CUTSCENE_BEATS[this.cutsceneIndex] : null,
+      opponentCharacter: this.opponentCharacter,
+      difficulty: this.difficulty,
       playerHp: Math.round(this.player.hp),
       playerTrailingHp: Math.round(this.player.trailingHp),
       playerMaxHp: this.player.maxHp,
       playerGuard: Math.round(this.player.guardMeter),
       playerDizzy: Math.round(this.player.dizzyMeter),
+      playerSuperMeter: Math.round(this.player.superMeter),
+      playerSuperReady: this.player.superMeter >= 100 && !this.activeSuper && this.roundPhase === 'live',
+      playerSuperName: pProf.superName,
+      playerSuperActiveName: pActiveName,
       playerState: this.player.state,
-      superName: prof.superName,
-      superCooldown: Number(this.superCooldown.toFixed(1)),
-      superMaxCooldown: this.superMaxCooldown,
-      superReady: this.superCooldown <= 0 && !this.activeSuper,
-      superActiveName: this.activeSuper
-        ? this.activeSuper.charId === 'M'
-          ? `ANIME MODE ${Math.max(0, this.activeSuper.timer).toFixed(1)}s`
-          : this.activeSuper.name
-        : null,
+      playerWins: this.playerWins,
+      opponentHp: Math.round(this.opponent.hp),
+      opponentTrailingHp: Math.round(this.opponent.trailingHp),
+      opponentMaxHp: this.opponent.maxHp,
+      opponentGuard: Math.round(this.opponent.guardMeter),
+      opponentDizzy: Math.round(this.opponent.dizzyMeter),
+      opponentSuperMeter: Math.round(this.opponent.superMeter),
+      opponentSuperName: oProf.superName,
+      opponentSuperActiveName: oActiveName,
+      opponentState: this.opponent.state,
+      opponentWins: this.opponentWins,
       comboCount: this.comboCount,
       maxCombo: this.maxCombo,
       totalDamageDealt: this.totalDamageDealt,
       lastCallout: this.lastCallout,
-      enemies: this.enemies.map((e) => ({
-        id: e.id,
-        name: e.name,
-        hp: Math.round(e.hp),
-        trailingHp: Math.round(e.trailingHp),
-        maxHp: e.maxHp,
-        guardMeter: Math.round(e.guardMeter),
-        dizzyMeter: Math.round(e.dizzyMeter),
-        state: e.state,
-        isDead: e.isDead,
-      })),
-      enemiesAlive: this.enemies.filter((e) => !e.isDead).length,
-      enemiesTotal: this.enemies.length,
       matchTimerSec: Math.ceil(this.matchTimerSec),
       alertBanner: this.alertBanner,
       muted: audio.isMuted(),
@@ -2205,105 +2220,37 @@ export class DetourGameEngine {
     }
 
     if (this.gameState === 'title') {
-      if (this.titleDisplayChar === 'M') {
-        renderTitleHomeAnimeScene(ctx, this.elapsedTotal);
-      } else {
-        const swayX = Math.sin(this.elapsedTotal * 0.75) * 4;
-        const swayY = Math.cos(this.elapsedTotal * 0.55) * 2;
-        ctx.save();
-        ctx.translate(580, 270);
-        ctx.scale(this.titleCamZoom, this.titleCamZoom);
-        ctx.translate(-(this.titleCamX + swayX), -(this.titleCamY + swayY));
-
-        this.renderJungleBackdrop(ctx);
-        this.renderJungleRoad(ctx);
-        renderArenaEnvironmentDetails(ctx, this.scrollX, ROAD_TOP, ROAD_BOTTOM, this.elapsedTotal);
-        this.renderTitleCruise(ctx);
-        this.renderParticles(ctx);
-        this.renderJungleForeground(ctx);
-        ctx.restore();
-
-        this.renderCinemaAtmosphere(ctx, true);
-      }
-
-      // Soft left gradient behind minimal dropdown selector for crisp contrast
-      const shadeW = this.titleDisplayChar === 'M' ? 360 : 420;
-      const leftShade = ctx.createLinearGradient(0, 0, shadeW, 0);
-      leftShade.addColorStop(0, 'rgba(5, 9, 14, 0.72)');
-      leftShade.addColorStop(0.7, 'rgba(5, 9, 14, 0.25)');
-      leftShade.addColorStop(1, 'rgba(5, 9, 14, 0)');
-      ctx.fillStyle = leftShade;
-      ctx.fillRect(0, 0, shadeW, VIRTUAL_HEIGHT);
-
-      // Black fadeout / fade-in veil when switching characters on the main menu
-      if (this.titleCharFadeTimer > 0) {
-        let fadeAlpha: number;
-        if (this.titleFadeFullBlack) {
-          const p = 1 - clamp(this.titleCharFadeTimer / this.titleCharFadeDuration, 0, 1);
-          fadeAlpha = p < 0.5 ? smoothstep(p * 2) : smoothstep((1 - p) * 2);
-        } else {
-          const ratio = clamp(this.titleCharFadeTimer / this.titleCharFadeDuration, 0, 1);
-          fadeAlpha = ratio * ratio * 0.58;
-        }
-        ctx.fillStyle = `rgba(4, 7, 12, ${fadeAlpha.toFixed(3)})`;
-        ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
-      }
-
+      const computeFadeAlpha = (timer: number): number => {
+        if (timer <= 0) return 0;
+        const p = 1 - clamp(timer / this.titleFadeDuration, 0, 1);
+        return (p < 0.5 ? smoothstep(p * 2) : smoothstep((1 - p) * 2)) * 0.92;
+      };
+      renderSplitVsTitleScreen(ctx, {
+        leftChar: this.titleLeftChar,
+        rightChar: this.titleRightChar,
+        leftFadeAlpha: computeFadeAlpha(this.titleLeftFadeTimer),
+        rightFadeAlpha: computeFadeAlpha(this.titleRightFadeTimer),
+        time: this.elapsedTotal,
+      });
       ctx.restore();
       return;
     }
 
-    if (this.phase === 'cutscene_intro') {
-      const swayX = Math.sin(this.elapsedTotal * 0.8) * 2.2;
-      const swayY = Math.cos(this.elapsedTotal * 0.6) * 1.1;
-      const stalled = INTRO_CUTSCENE_BEATS[this.cutsceneIndex]?.sceneState !== 'riding';
+    // Clean Jungle Highway 1v1 fighting stage
+    this.renderJungleBackdrop(ctx);
+    this.renderJungleRoad(ctx);
+    renderArenaEnvironmentDetails(ctx, this.scrollX, ROAD_TOP, ROAD_BOTTOM, this.elapsedTotal);
+    this.renderFightArena(ctx);
+    this.renderParticles(ctx);
 
-      ctx.save();
-      ctx.translate(VIRTUAL_WIDTH / 2, VIRTUAL_HEIGHT / 2);
-      ctx.scale(this.cutsceneCamZoom, this.cutsceneCamZoom);
-      ctx.translate(-(this.cutsceneCamX + swayX), -(this.cutsceneCamY + swayY));
-
-      this.renderJungleBackdrop(ctx);
-      this.renderJungleRoad(ctx);
-      renderArenaEnvironmentDetails(
-        ctx,
-        this.scrollX,
-        ROAD_TOP,
-        ROAD_BOTTOM,
-        this.elapsedTotal,
-        stalled ? 446 : undefined,
-        stalled ? 396 : undefined
-      );
-      drawGroundDecals(ctx, this.groundDecals);
-      this.renderCutsceneActors(ctx);
-      this.renderParticles(ctx);
+    if (!(this.activeSuper && this.activeSuper.charId === 'N')) {
       this.renderJungleForeground(ctx);
-      ctx.restore();
-
-      this.renderCinemaAtmosphere(ctx, false);
-    } else {
-      this.renderJungleBackdrop(ctx);
-      this.renderJungleRoad(ctx);
-      renderArenaEnvironmentDetails(
-        ctx,
-        this.scrollX,
-        ROAD_TOP,
-        ROAD_BOTTOM,
-        this.elapsedTotal,
-        218,
-        356
-      );
-      this.renderFightArena(ctx);
-      this.renderParticles(ctx);
-
-      if (!(this.activeSuper && this.activeSuper.charId === 'N')) {
-        this.renderJungleForeground(ctx);
-      }
     }
 
-    // Center "FIGHT!" arcade splash announcement
+    // Center "ROUND 1 / FIGHT! / K.O.!" arcade splash announcement
     if (this.fightSplashText && this.fightSplashTimer > 0) {
-      const t = 1 - this.fightSplashTimer / 1.2;
+      const dur = Math.max(0.1, this.fightSplashDuration);
+      const t = 1 - this.fightSplashTimer / dur;
       const alpha = t < 0.72 ? 1 : clamp((1 - t) / 0.28, 0, 1);
       const scale = t < 0.16 ? 1.45 - (t / 0.16) * 0.45 : 1 + t * 0.08;
       ctx.save();
@@ -2312,7 +2259,7 @@ export class DetourGameEngine {
       ctx.globalAlpha = alpha;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = 'bold 54px Silkscreen, monospace';
+      ctx.font = 'bold 52px Silkscreen, monospace';
       ctx.fillStyle = '#090b10';
       ctx.fillText(this.fightSplashText, 4, 4);
       ctx.strokeStyle = '#7c2d12';
@@ -2322,59 +2269,6 @@ export class DetourGameEngine {
       ctx.fillText(this.fightSplashText, 0, 0);
       ctx.restore();
     }
-
-    // Slow cinematic fade veil between cutscene and battlefield
-    if (this.transitionMode !== 'none') {
-      const p = clamp(this.transitionTimer / Math.max(0.01, this.transitionDuration), 0, 1);
-      const fadeAlpha = this.transitionMode === 'fade_out' ? 1 - p : p;
-      ctx.fillStyle = `rgba(4, 7, 12, ${fadeAlpha.toFixed(3)})`;
-      ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
-    }
-
-    ctx.restore();
-  }
-
-  private renderCinemaAtmosphere(ctx: CanvasRenderingContext2D, isTitle: boolean): void {
-    ctx.save();
-
-    // Oblique cool moonbeam shafts piercing the jungle canopy
-    for (let i = 0; i < 3; i++) {
-      const drift = ((i * 340 - Math.floor(this.scrollX * 0.22)) % 1160 + 1160) % 1160 - 120;
-      const beam = ctx.createLinearGradient(drift, 0, drift + 160, ROAD_BOTTOM);
-      beam.addColorStop(0, 'rgba(186, 230, 253, 0.055)');
-      beam.addColorStop(0.55, 'rgba(148, 163, 184, 0.032)');
-      beam.addColorStop(1, 'rgba(148, 163, 184, 0)');
-      ctx.fillStyle = beam;
-      ctx.beginPath();
-      ctx.moveTo(drift, 0);
-      ctx.lineTo(drift + 92, 0);
-      ctx.lineTo(drift + 240, ROAD_BOTTOM);
-      ctx.lineTo(drift + 95, ROAD_BOTTOM);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // Subtle midnight highway mist hugging upper guardrail & shoulder
-    const mist = ctx.createLinearGradient(0, ROAD_TOP - 24, 0, ROAD_TOP + 34);
-    mist.addColorStop(0, 'rgba(148, 163, 184, 0)');
-    mist.addColorStop(0.5, 'rgba(186, 230, 253, 0.065)');
-    mist.addColorStop(1, 'rgba(148, 163, 184, 0)');
-    ctx.fillStyle = mist;
-    ctx.fillRect(0, ROAD_TOP - 24, VIRTUAL_WIDTH, 58);
-
-    // Subtle theatrical cinema vignette around edges
-    const vig = ctx.createRadialGradient(
-      isTitle ? 560 : VIRTUAL_WIDTH / 2,
-      VIRTUAL_HEIGHT * 0.5,
-      VIRTUAL_WIDTH * 0.28,
-      VIRTUAL_WIDTH / 2,
-      VIRTUAL_HEIGHT * 0.5,
-      VIRTUAL_WIDTH * 0.68
-    );
-    vig.addColorStop(0, 'rgba(4, 7, 14, 0)');
-    vig.addColorStop(1, 'rgba(4, 7, 14, 0.42)');
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
 
     ctx.restore();
   }
@@ -2416,7 +2310,6 @@ export class DetourGameEngine {
     const startX = -320;
     const spanW = VIRTUAL_WIDTH + 640;
 
-    // Rich nocturnal wet asphalt gradient (zero ugly brown blocks)
     const roadGrad = ctx.createLinearGradient(0, ROAD_TOP, 0, ROAD_BOTTOM);
     roadGrad.addColorStop(0, '#272d3c');
     roadGrad.addColorStop(0.42, '#333b4d');
@@ -2425,14 +2318,12 @@ export class DetourGameEngine {
     ctx.fillStyle = roadGrad;
     ctx.fillRect(startX, ROAD_TOP, spanW, ROAD_BOTTOM - ROAD_TOP);
 
-    // Subtle longitudinal tire-wear grooves in both lanes
     ctx.fillStyle = 'rgba(13, 18, 30, 0.25)';
     ctx.fillRect(startX, ROAD_TOP + 26, spanW, 14);
     ctx.fillRect(startX, ROAD_TOP + 54, spanW, 12);
     ctx.fillRect(startX, ROAD_BOTTOM - 58, spanW, 14);
     ctx.fillRect(startX, ROAD_BOTTOM - 32, spanW, 12);
 
-    // Subtle moonlight sheen streaks & asphalt aggregate texture
     const speckOffset = Math.floor(this.scrollX) % 96;
     ctx.fillStyle = 'rgba(186, 230, 253, 0.045)';
     for (let x = -speckOffset - 288; x < VIRTUAL_WIDTH + 360; x += 48) {
@@ -2442,7 +2333,6 @@ export class DetourGameEngine {
       ctx.fillRect(x + 34, ROAD_TOP + 148, 14, 1);
     }
 
-    // Curb edge & foreground earth verge
     ctx.fillStyle = '#242c37';
     ctx.fillRect(startX, ROAD_TOP, spanW, 5);
     ctx.fillStyle = '#111622';
@@ -2452,7 +2342,6 @@ export class DetourGameEngine {
     ctx.fillStyle = '#070d10';
     ctx.fillRect(startX, ROAD_BOTTOM + 2, spanW, VIRTUAL_HEIGHT - ROAD_BOTTOM + 160);
 
-    // Painted highway lane dashes with crisp dark edge contrast
     const dashOffset = Math.floor(this.scrollX) % 96;
     const midY = Math.round((ROAD_TOP + ROAD_BOTTOM) / 2);
     for (let x = -dashOffset - 288; x < VIRTUAL_WIDTH + 360; x += 96) {
@@ -2463,368 +2352,42 @@ export class DetourGameEngine {
     }
   }
 
-  private renderTitleCruise(ctx: CanvasRenderingContext2D): void {
-    const weaveRed = Math.sin(this.elapsedTotal * 1.15) * 5;
-    const weaveWhite = Math.sin(this.elapsedTotal * 1.15 + 1.4) * 5;
-    const redX = 508 + weaveRed;
-    const redY = 338;
-    const whiteX = 684 + weaveWhite;
-    const whiteY = 384;
-
-    const selectedOnRed = this.selectedCharacter === 'J' || this.selectedCharacter === 'N';
-    const focusX = selectedOnRed ? redX - 6 : whiteX - 6;
-    const focusY = selectedOnRed ? redY : whiteY;
-
-    // Subtle cinema key-light pool beneath the focused scooter
-    const accent = CHARACTERS[this.selectedCharacter].accentHex;
-    const keyPool = ctx.createRadialGradient(focusX, focusY - 12, 8, focusX, focusY - 12, 92);
-    keyPool.addColorStop(0, 'rgba(250, 204, 21, 0.14)');
-    keyPool.addColorStop(0.65, 'rgba(56, 189, 248, 0.05)');
-    keyPool.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = keyPool;
-    ctx.beginPath();
-    ctx.ellipse(focusX, focusY - 6, 92, 28, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    const redLean = Math.cos(this.elapsedTotal * 1.15) * 0.08;
-    drawShadow(ctx, redX, redY, 50, 10);
-    if (!drawRideSheet(ctx, { x: redX, y: redY, scooter: 'red', time: this.elapsedTotal, lean: redLean })) {
-      drawScooterWithRiders(ctx, {
-        x: redX,
-        y: redY,
-        scooter: 'red',
-        driver: 'J',
-        passenger: 'N',
-        speedRatio: 0.92,
-        lean: redLean,
-        lookback: this.elapsedTotal % 4.2 > 3.1,
-        time: this.elapsedTotal,
-      });
-    }
-
-    const whiteLean = Math.cos(this.elapsedTotal * 1.15 + 1.4) * 0.08;
-    drawShadow(ctx, whiteX, whiteY, 52, 10);
-    if (
-      !drawRideSheet(ctx, { x: whiteX, y: whiteY, scooter: 'white', time: this.elapsedTotal + 0.3, lean: whiteLean })
-    ) {
-      drawScooterWithRiders(ctx, {
-        x: whiteX,
-        y: whiteY,
-        scooter: 'white',
-        driver: 'S',
-        passenger: 'P',
-        speedRatio: 0.92,
-        lean: whiteLean,
-        time: this.elapsedTotal + 0.3,
-      });
-    }
-
-    // Subtle overhead cinema rim spotlight centered softly on chosen character
-    const redLayout = RIDE_SHEET_LAYOUT.red;
-    const whiteLayout = RIDE_SHEET_LAYOUT.white;
-    const spotFocusX =
-      this.selectedCharacter === 'J'
-        ? redX + redLayout.driverX
-        : this.selectedCharacter === 'N'
-        ? redX + redLayout.passengerX
-        : this.selectedCharacter === 'S'
-        ? whiteX + whiteLayout.driverX
-        : whiteX + whiteLayout.passengerX;
-    ctx.save();
-    const beam = ctx.createLinearGradient(spotFocusX, focusY - 190, spotFocusX, focusY + 12);
-    beam.addColorStop(0, 'rgba(255, 255, 255, 0)');
-    beam.addColorStop(0.55, 'rgba(250, 204, 21, 0.065)');
-    beam.addColorStop(1, 'rgba(250, 204, 21, 0.14)');
-    ctx.fillStyle = beam;
-    ctx.beginPath();
-    ctx.moveTo(spotFocusX - 12, focusY - 190);
-    ctx.lineTo(spotFocusX + 12, focusY - 190);
-    ctx.lineTo(spotFocusX + 46, focusY + 10);
-    ctx.lineTo(spotFocusX - 46, focusY + 10);
-    ctx.closePath();
-    ctx.fill();
-
-    // Subtle glowing accent ring directly under selected character's scooter
-    ctx.strokeStyle = accent;
-    ctx.globalAlpha = 0.35 + Math.sin(this.elapsedTotal * 4) * 0.12;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.ellipse(focusX, focusY + 1, 52, 12, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  private renderCutsceneActors(ctx: CanvasRenderingContext2D): void {
-    const beat = INTRO_CUTSCENE_BEATS[this.cutsceneIndex];
-    const progress = clamp(1 - this.cutsceneTimer / Math.max(0.01, beat.durationSec), 0, 1);
-
-    if (beat.sceneState === 'riding') {
-      const redX = 330 + Math.sin(this.elapsedTotal * 1.4) * 8;
-      const redY = 358 + Math.sin(this.elapsedTotal * 1.1) * 3;
-      const whiteX = 516 + Math.cos(this.elapsedTotal * 1.3) * 8;
-      const whiteY = 412 + Math.cos(this.elapsedTotal * 1.0) * 3;
-
-      drawShadow(ctx, redX, redY, 44, 10);
-      drawScooterWithRiders(ctx, {
-        x: redX,
-        y: redY,
-        scooter: 'red',
-        driver: 'J',
-        passenger: 'N',
-        speedRatio: 1,
-        lean: Math.cos(this.elapsedTotal * 1.4) * 0.1,
-        lookback: this.elapsedTotal % 3.2 > 2.1,
-        time: this.elapsedTotal,
-      });
-
-      drawShadow(ctx, whiteX, whiteY, 44, 10);
-      drawScooterWithRiders(ctx, {
-        x: whiteX,
-        y: whiteY,
-        scooter: 'white',
-        driver: 'S',
-        passenger: 'P',
-        speedRatio: 1,
-        lean: -Math.sin(this.elapsedTotal * 1.3) * 0.1,
-        time: this.elapsedTotal + 0.35,
-      });
-      return;
-    }
-
-    // Scene 2+: Red scooter pulls over left, White scooter stalls in lane
-    const brakeT = beat.sceneState === 'malfunction' ? easeOutCubic(progress / 0.28) : 1;
-    const redX = lerp(330, 238, brakeT);
-    const redY = lerp(358, 350, brakeT);
-    const whiteX = lerp(516, 446, brakeT);
-    const whiteY = lerp(412, 396, brakeT);
-    const rollSpeed = beat.sceneState === 'malfunction' ? Math.max(0, 1 - progress / 0.28) : 0;
-
-    drawShadow(ctx, redX, redY, 44, 10);
-    drawScooterWithRiders(ctx, {
-      x: redX,
-      y: redY,
-      scooter: 'red',
-      driver: beat.sceneState === 'malfunction' && progress < 0.3 ? 'J' : undefined,
-      passenger: beat.sceneState === 'malfunction' && progress < 0.3 ? 'N' : undefined,
-      speedRatio: rollSpeed,
-      time: this.elapsedTotal,
-    });
-
-    drawShadow(ctx, whiteX, whiteY, 44, 10);
-    drawScooterWithRiders(ctx, {
-      x: whiteX,
-      y: whiteY,
-      scooter: 'white',
-      driver: beat.sceneState === 'malfunction' && progress < 0.3 ? 'S' : undefined,
-      passenger: beat.sceneState === 'malfunction' && progress < 0.3 ? 'P' : undefined,
-      speedRatio: rollSpeed,
-      sputtering: true,
-      time: this.elapsedTotal,
-    });
-
-    // Smooth walking dismount into natural blocking once scooters pull over
-    if (beat.sceneState === 'malfunction' && progress < 0.3) {
-      return;
-    }
-
-    const walkT = beat.sceneState === 'malfunction' ? smoothstep((progress - 0.3) / 0.34) : 1;
-    const walkingOut = beat.sceneState === 'malfunction' && walkT < 0.99;
-
-    const jX = lerp(236, 314, walkT);
-    const jY = lerp(354, 368, walkT);
-    const nX = lerp(212, 354, walkT);
-    const nY = lerp(358, 386, walkT);
-    const sX = lerp(448, 514, walkT);
-    const sY = lerp(398, 408, walkT);
-    const pX = lerp(420, 406, walkT);
-    const pY = lerp(404, 412, walkT);
-
-    const isMalfunction = beat.sceneState === 'malfunction';
-    const isArrive = beat.sceneState === 'bandits_arrive';
-
-    const actors: Array<{
-      id: CharacterId;
-      x: number;
-      y: number;
-      facing: 1 | -1;
-      action: 'idle' | 'walk' | 'talk' | 'repair';
-      walkPhase: number;
-    }> = [
-      {
-        id: 'J',
-        x: jX,
-        y: jY,
-        facing: 1,
-        action: walkingOut ? 'walk' : 'idle',
-        walkPhase: walkT * 10,
-      },
-      {
-        id: 'N',
-        x: nX,
-        y: nY,
-        facing: 1,
-        action: walkingOut ? 'walk' : 'idle',
-        walkPhase: walkT * 10 + 1.2,
-      },
-      {
-        id: 'S',
-        x: sX,
-        y: sY,
-        facing: isArrive || beat.sceneState === 'threaten' ? 1 : -1,
-        action: walkingOut ? 'walk' : isMalfunction ? 'talk' : 'idle',
-        walkPhase: walkT * 9 + 0.5,
-      },
-      {
-        id: 'P',
-        x: pX,
-        y: pY,
-        facing: 1,
-        action: walkingOut ? 'walk' : isMalfunction ? 'repair' : isArrive ? 'talk' : 'idle',
-        walkPhase: walkT * 9.5 + 2.0,
-      },
-    ];
-
-    // Sort actors by Y depth so foreground characters overlap cleanly
-    actors.sort((a, b) => a.y - b.y);
-    for (const a of actors) {
-      drawShadow(ctx, a.x, a.y, 18, 6);
-      drawCharacterSprite(ctx, a.id, a.x, a.y, {
-        facing: a.facing,
-        action: a.action,
-        walkPhase: a.walkPhase,
-        time: this.elapsedTotal,
-      });
-    }
-
-    // Oncoming headlight sweep from offscreen right before chopper enters
-    if (isArrive && progress < 0.45) {
-      const sweepAlpha = clamp(1 - progress / 0.45, 0, 1) * 0.28;
-      const preGlow = ctx.createLinearGradient(VIRTUAL_WIDTH + 60, 320, 680, 380);
-      preGlow.addColorStop(0, `rgba(254, 240, 138, ${sweepAlpha.toFixed(3)})`);
-      preGlow.addColorStop(1, 'rgba(254, 240, 138, 0)');
-      ctx.fillStyle = preGlow;
-      ctx.beginPath();
-      ctx.moveTo(VIRTUAL_WIDTH + 80, 260);
-      ctx.lineTo(VIRTUAL_WIDTH + 80, 440);
-      ctx.lineTo(660, 395);
-      ctx.lineTo(660, 325);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    if (isArrive || beat.sceneState === 'threaten') {
-      const bikeEase = isArrive ? easeOutCubic((progress - 0.14) / 0.72) : 1;
-      const bikeX = lerp(1040, 748, bikeEase);
-      drawShadow(ctx, bikeX, 380, 56, 12);
-      drawBanditMotorbike(ctx, bikeX, 380, {
-        hasDriver: isArrive,
-        hasSecondRider: isArrive,
-        facing: -1,
-        time: this.elapsedTotal,
-      });
-
-      if (beat.sceneState === 'threaten') {
-        const strideT = smoothstep(progress / 0.36);
-        const striding = strideT < 0.99;
-        const b1X = lerp(724, 608, strideT);
-        const b1Y = lerp(374, 370, strideT);
-        const b2X = lerp(754, 658, strideT);
-        const b2Y = lerp(392, 420, strideT);
-
-        drawShadow(ctx, b1X, b1Y, 20, 7);
-        drawBanditSprite(ctx, {
-          x: b1X,
-          y: b1Y,
-          facing: -1,
-          weapon: 'wrench',
-          state: striding ? 'approach' : 'idle',
-          walkPhase: strideT * 9,
-          hitFlash: false,
-          talking: !striding,
-          time: this.elapsedTotal,
-        });
-
-        drawShadow(ctx, b2X, b2Y, 20, 7);
-        drawBanditSprite(ctx, {
-          x: b2X,
-          y: b2Y,
-          facing: -1,
-          weapon: 'crowbar',
-          state: striding ? 'approach' : 'idle',
-          walkPhase: strideT * 9 + 1.5,
-          hitFlash: false,
-          talking: false,
-          time: this.elapsedTotal,
-        });
-      }
-    }
-  }
 
   private renderFightArena(ctx: CanvasRenderingContext2D): void {
     const inVoid = this.activeSuper?.charId === 'N';
-    if (!inVoid) {
-      drawShadow(ctx, 168, 324, 40, 8, 0.35);
-      drawScooterWithRiders(ctx, { x: 168, y: 324, scooter: 'red', speedRatio: 0, time: this.elapsedTotal });
-
-      drawShadow(ctx, 218, 356, 40, 8, 0.35);
-      drawScooterWithRiders(ctx, {
-        x: 218,
-        y: 356,
-        scooter: 'white',
-        speedRatio: 0,
-        sputtering: true,
-        time: this.elapsedTotal,
-      });
-
-      drawShadow(ctx, 825, 336, 50, 10, 0.35);
-      drawBanditMotorbike(ctx, 825, 336, {
-        hasDriver: false,
-        hasSecondRider: false,
-        facing: -1,
-        time: this.elapsedTotal,
-      });
-
-      const friends: CharacterId[] = (['J', 'N', 'P', 'S'] as CharacterId[]).filter(
-        (id) => id !== this.selectedCharacter
-      );
-      friends.forEach((fid, idx) => {
-        const fx = 84 + idx * 30;
-        const fy = 324 + (idx % 2) * 12;
-        drawShadow(ctx, fx, fy, 14, 5, 0.3);
-        drawCharacterSprite(ctx, fid, fx, fy, {
-          facing: 1,
-          action: this.comboCount >= 3 && idx === 0 ? 'talk' : 'idle',
-          time: this.elapsedTotal + idx * 0.7,
-        });
-      });
-    }
+    const isMirrorMatch = this.selectedCharacter === this.opponentCharacter;
 
     // Ground decals (skids, Moon crater, Ultimate Smash fractures)
     drawGroundDecals(ctx, this.groundDecals);
 
     // Super world FX BEFORE fighters/spotlights so Void Domain paints black behind fighters
     if (this.activeSuper) {
-      renderSuperWorldFx(ctx, this.activeSuper, this.player, this.enemies, ARENA_GROUND_Y, this.elapsedTotal);
+      const caster = this.activeSuper.owner === 'player' ? this.player : this.opponent;
+      const target = this.activeSuper.owner === 'player' ? this.opponent : this.player;
+      renderSuperWorldFx(ctx, this.activeSuper, caster, [target], ARENA_GROUND_Y, this.elapsedTotal);
     }
 
-    // Subtle dramatic spotlights on living enemies & player
-    for (const e of this.enemies) {
-      drawActorSpotlight(ctx, e, ARENA_GROUND_Y, this.elapsedTotal, inVoid);
-    }
+    // Subtle dramatic spotlights on both fighters
+    drawActorSpotlight(
+      ctx,
+      this.opponent,
+      ARENA_GROUND_Y,
+      this.elapsedTotal,
+      inVoid,
+      this.opponent.animeTimer > 0
+    );
     drawActorSpotlight(
       ctx,
       this.player,
       ARENA_GROUND_Y,
       this.elapsedTotal,
       inVoid,
-      this.activeSuper?.charId === 'M'
+      this.player.animeTimer > 0
     );
 
-    // Draw enemies first, then player on top for clear foreground readability
-    for (const e of this.enemies) {
-      drawFighterSprite(ctx, e, ARENA_GROUND_Y, this.elapsedTotal, this.activeSuper);
-    }
-    drawFighterSprite(ctx, this.player, ARENA_GROUND_Y, this.elapsedTotal, this.activeSuper);
+    // Draw opponent first, then player on top for crisp foreground readability
+    drawFighterSprite(ctx, this.opponent, ARENA_GROUND_Y, this.elapsedTotal, this.activeSuper, isMirrorMatch);
+    drawFighterSprite(ctx, this.player, ARENA_GROUND_Y, this.elapsedTotal, this.activeSuper, isMirrorMatch);
 
     // Move slash arcs & floating damage popups above fighters
     drawMoveSlashEffects(ctx, this.slashEffects);

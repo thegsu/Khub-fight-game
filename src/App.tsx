@@ -5,32 +5,41 @@ import { StatusModal } from './components/StatusModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TouchControls } from './components/TouchControls';
 import { DetourGameEngine } from './game/engine';
-import type { CharacterId, HudSnapshot } from './game/types';
+import type { CharacterId, DifficultyMode, HudSnapshot } from './game/types';
 
 const INITIAL_HUD: HudSnapshot = {
   gameState: 'title',
-  phase: 'cutscene_intro',
+  roundPhase: 'round_intro',
+  roundNumber: 1,
+  roundWinsNeeded: 2,
   selectedCharacter: 'J',
-  cutsceneIndex: 0,
-  cutsceneBeat: null,
-  playerHp: 320,
-  playerTrailingHp: 320,
-  playerMaxHp: 320,
+  opponentCharacter: 'N',
+  difficulty: 'moderate',
+  playerHp: 290,
+  playerTrailingHp: 290,
+  playerMaxHp: 290,
   playerGuard: 100,
   playerDizzy: 0,
+  playerSuperMeter: 0,
+  playerSuperReady: false,
+  playerSuperName: 'THUNDER SPEED',
+  playerSuperActiveName: null,
   playerState: 'idle',
-  superName: 'THUNDER SPEED',
-  superCooldown: 0,
-  superMaxCooldown: 12,
-  superReady: true,
-  superActiveName: null,
+  playerWins: 0,
+  opponentHp: 295,
+  opponentTrailingHp: 295,
+  opponentMaxHp: 295,
+  opponentGuard: 100,
+  opponentDizzy: 0,
+  opponentSuperMeter: 0,
+  opponentSuperName: 'VOID DOMAIN',
+  opponentSuperActiveName: null,
+  opponentState: 'idle',
+  opponentWins: 0,
   comboCount: 0,
   maxCombo: 0,
   totalDamageDealt: 0,
   lastCallout: null,
-  enemies: [],
-  enemiesAlive: 2,
-  enemiesTotal: 2,
   matchTimerSec: 99,
   alertBanner: null,
   muted: false,
@@ -41,33 +50,50 @@ const INITIAL_HUD: HudSnapshot = {
   bestScore: 0,
 };
 
+function safeMatchMedia(query: string): MediaQueryList | null {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return null;
+  try {
+    return window.matchMedia(query);
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<DetourGameEngine | null>(null);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const [initError, setInitError] = useState<string | null>(null);
   const [touchMode, setTouchMode] = useState(false);
   const [portraitMode, setPortraitMode] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia('(orientation: portrait)').matches
+    () => safeMatchMedia('(orientation: portrait)')?.matches ?? false
   );
 
   useEffect(() => {
-    const media = window.matchMedia('(any-pointer: coarse), (max-width: 1100px)');
+    const media = safeMatchMedia('(any-pointer: coarse), (max-width: 1100px)');
     const forcedTouch = new URLSearchParams(window.location.search).get('touch') === '1';
-    const sync = () => setTouchMode(forcedTouch || media.matches);
+    const sync = () => setTouchMode(forcedTouch || Boolean(media?.matches));
     sync();
-    media.addEventListener('change', sync);
-    return () => media.removeEventListener('change', sync);
+    if (!media) return;
+    if (media.addEventListener) {
+      media.addEventListener('change', sync);
+      return () => media.removeEventListener('change', sync);
+    }
+    media.addListener?.(sync);
+    return () => media.removeListener?.(sync);
   }, []);
 
-  // Show a mobile-only hint while the device is held in portrait. The browser
-  // may lock to landscape after the user taps the fullscreen control, but it
-  // cannot reliably rotate the device automatically on page load.
   useEffect(() => {
-    const media = window.matchMedia('(orientation: portrait)');
-    const sync = () => setPortraitMode(media.matches);
+    const media = safeMatchMedia('(orientation: portrait)');
+    const sync = () => setPortraitMode(Boolean(media?.matches));
     sync();
-    media.addEventListener('change', sync);
-    return () => media.removeEventListener('change', sync);
+    if (!media) return;
+    if (media.addEventListener) {
+      media.addEventListener('change', sync);
+      return () => media.removeEventListener('change', sync);
+    }
+    media.addListener?.(sync);
+    return () => media.removeListener?.(sync);
   }, []);
 
   const handleVirtualKey = useCallback((code: string, pressed: boolean) => {
@@ -86,24 +112,47 @@ export default function App() {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const engine = new DetourGameEngine(canvas, (snapshot) => {
-      setHud(snapshot);
-    });
+    let engine: DetourGameEngine;
+    try {
+      engine = new DetourGameEngine(canvas, (snapshot) => {
+        setHud(snapshot);
+      });
+    } catch (err) {
+      setInitError(err instanceof Error ? err.message : 'Unable to start 2D canvas engine.');
+      return;
+    }
+
     engineRef.current = engine;
     engine.startLoop();
 
     const params = new URLSearchParams(window.location.search);
     const charParam = params.get('char');
+    const oppParam = params.get('opp');
+    const diffParam = params.get('diff');
     const validChars: CharacterId[] = ['J', 'N', 'P', 'S', 'M'];
+    const validDiffs: DifficultyMode[] = ['easy', 'moderate', 'hard'];
+
     const initialChar: CharacterId = validChars.includes(charParam as CharacterId)
       ? (charParam as CharacterId)
       : 'J';
+    const initialOpp: CharacterId = validChars.includes(oppParam as CharacterId)
+      ? (oppParam as CharacterId)
+      : 'N';
+    const initialDiff: DifficultyMode = validDiffs.includes(diffParam as DifficultyMode)
+      ? (diffParam as DifficultyMode)
+      : 'moderate';
 
     if (charParam && validChars.includes(charParam as CharacterId)) {
       engine.selectCharacter(initialChar, true);
     }
+    if (oppParam && validChars.includes(oppParam as CharacterId)) {
+      engine.selectOpponent(initialOpp, true);
+    }
+    if (diffParam && validDiffs.includes(diffParam as DifficultyMode)) {
+      engine.setDifficulty(initialDiff);
+    }
     if (params.get('autostart') === '1') {
-      engine.startNewRun(initialChar, params.get('skipcutscene') === '1');
+      engine.startNewRun(initialChar, true, initialOpp, initialDiff);
     }
 
     return () => {
@@ -112,20 +161,42 @@ export default function App() {
     };
   }, []);
 
+  if (initError) {
+    return (
+      <main className="w-screen h-screen bg-[#0b1312] text-[#f4f1ea] flex items-center justify-center p-6">
+        <div className="w-full max-w-md rounded-lg border border-amber-400/40 bg-[#101c1a] p-6 text-center shadow-2xl">
+          <h1 className="font-pixel text-xl text-amber-300">KHUB FIGHT</h1>
+          <p className="mt-3 text-sm text-slate-200">{initError}</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-5 px-5 py-2.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-pixel text-xs font-bold cursor-pointer"
+          >
+            RELOAD GAME
+          </button>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="relative w-screen h-screen overflow-hidden bg-[#0b1312] flex items-center justify-center">
       <canvas
         ref={canvasRef}
         data-testid="game-canvas"
-        aria-label="What Should Have Done That Night fighting arena viewport"
+        aria-label="KHUB FIGHT 1v1 fighting arena viewport"
         className="pixel-canvas w-full h-full object-cover block"
       />
 
       {hud.gameState === 'title' && (
         <TitleScreen
           selectedCharacter={hud.selectedCharacter}
+          opponentCharacter={hud.opponentCharacter}
+          difficulty={hud.difficulty}
           bestScore={hud.bestScore}
           onSelectCharacter={(id) => engineRef.current?.selectCharacter(id)}
+          onSelectOpponent={(id) => engineRef.current?.selectOpponent(id)}
+          onSelectDifficulty={(mode) => engineRef.current?.setDifficulty(mode)}
           onStart={() => engineRef.current?.startNewRun()}
         />
       )}
@@ -164,8 +235,6 @@ export default function App() {
         <GameHud
           hud={hud}
           touchMode={touchMode}
-          onAdvanceCutscene={() => engineRef.current?.advanceCutscene()}
-          onSkipCutscene={() => engineRef.current?.skipCutscene()}
           onToggleMute={() => engineRef.current?.toggleMute()}
           onPause={() => engineRef.current?.pauseGame()}
           onRestart={() => engineRef.current?.startNewRun()}
@@ -173,7 +242,7 @@ export default function App() {
         />
       )}
 
-      {touchMode && hud.gameState === 'playing' && hud.phase === 'fight' && (
+      {touchMode && hud.gameState === 'playing' && (
         <TouchControls
           hud={hud}
           onVirtualKey={handleVirtualKey}

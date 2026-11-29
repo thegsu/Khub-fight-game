@@ -9,16 +9,12 @@ export type SpriteKey =
   | 'sheet_P'
   | 'sheet_S'
   | 'sheet_M'
-  | 'sheet_bandit1'
-  | 'sheet_bandit2'
   | 'fight_J'
   | 'fight_N'
   | 'fight_P'
   | 'fight_S'
   | 'fight_M'
   | 'fight_M_anime'
-  | 'fight_bandit1'
-  | 'fight_bandit2'
   | 'scooter_red'
   | 'scooter_red_drive'
   | 'scooter_red_front'
@@ -27,7 +23,6 @@ export type SpriteKey =
   | 'scooter_white_front'
   | 'ride_red'
   | 'ride_white'
-  | 'badguy_bike'
   | 'jungle_canopy'
   | 'jungle_ferns'
   | 'manu_home_bg'
@@ -44,16 +39,12 @@ const SPRITE_PATHS: Record<SpriteKey, string> = {
   sheet_P: '/assets/sprites/sheet_P.png',
   sheet_S: '/assets/sprites/sheet_S.png',
   sheet_M: '/assets/sprites/sheet_M.png',
-  sheet_bandit1: '/assets/sprites/sheet_bandit1.png',
-  sheet_bandit2: '/assets/sprites/sheet_bandit2.png',
   fight_J: '/assets/sprites/fight_J.png',
   fight_N: '/assets/sprites/fight_N.png',
   fight_P: '/assets/sprites/fight_P.png',
   fight_S: '/assets/sprites/fight_S.png',
   fight_M: '/assets/sprites/fight_M.png',
   fight_M_anime: '/assets/sprites/fight_M_anime.png',
-  fight_bandit1: '/assets/sprites/fight_bandit1.png',
-  fight_bandit2: '/assets/sprites/fight_bandit2.png',
   scooter_red: '/assets/sprites/scooter_red.png',
   scooter_red_drive: '/assets/sprites/scooter_red_drive.png',
   scooter_red_front: '/assets/sprites/scooter_red_front.png',
@@ -62,12 +53,27 @@ const SPRITE_PATHS: Record<SpriteKey, string> = {
   scooter_white_front: '/assets/sprites/scooter_white_front.png',
   ride_red: '/assets/sprites/ride_red.png',
   ride_white: '/assets/sprites/ride_white.png',
-  badguy_bike: '/assets/sprites/badguy_bike.png',
   jungle_canopy: '/assets/sprites/jungle_canopy.png',
   jungle_ferns: '/assets/sprites/jungle_ferns.png',
   manu_home_bg: '/assets/sprites/manu_home_bg.png',
   manu_home_chill: '/assets/sprites/manu_home_chill.png',
 };
+
+const CORE_PRELOAD_KEYS: readonly SpriteKey[] = [
+  'char_J',
+  'char_N',
+  'char_P',
+  'char_S',
+  'char_M',
+  'fight_J',
+  'fight_N',
+  'fight_P',
+  'fight_S',
+  'fight_M',
+  'fight_M_anime',
+  'jungle_canopy',
+  'jungle_ferns',
+];
 
 class SpriteAtlas {
   private images = new Map<SpriteKey, HTMLImageElement>();
@@ -77,7 +83,7 @@ class SpriteAtlas {
   public preloadAll(): void {
     if (this.started || typeof Image === 'undefined') return;
     this.started = true;
-    (Object.keys(SPRITE_PATHS) as SpriteKey[]).forEach((key) => {
+    CORE_PRELOAD_KEYS.forEach((key) => {
       const img = new Image();
       img.decoding = 'async';
       img.src = SPRITE_PATHS[key];

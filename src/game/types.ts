@@ -1,10 +1,12 @@
 export type CharacterId = 'J' | 'N' | 'P' | 'S' | 'M';
 
+export type DifficultyMode = 'easy' | 'moderate' | 'hard';
+
+export type FighterSide = 'player' | 'opponent';
+
 export type GameState = 'title' | 'playing' | 'paused' | 'gameover';
 
-export type ChapterPhase = 'cutscene_intro' | 'fight';
-
-export type ScooterId = 'red' | 'white';
+export type RoundPhase = 'round_intro' | 'live' | 'round_over';
 
 export type HitHeight = 'high' | 'mid' | 'low' | 'overhead' | 'unblockable';
 
@@ -64,14 +66,10 @@ export type FighterState =
 export interface CharacterProfile {
   id: CharacterId;
   name: string;
-  scooter?: ScooterId;
-  scooterRole?: 'Driver' | 'Passenger';
   traitTitle: string;
   traitSummary: string;
   superName: string;
   superSummary: string;
-  superCooldownSec: number;
-  superSpeedLabel: string;
   accentHex: string;
   jacketHex: string;
   pantsHex: string;
@@ -88,13 +86,22 @@ export interface CharacterProfile {
   defenseRating: number; // 1..5 for UI bars
 }
 
-export interface CutsceneBeat {
-  id: string;
-  speaker: string;
-  speakerColor: string;
-  line: string;
-  sceneState: 'riding' | 'malfunction' | 'bandits_arrive' | 'threaten';
-  durationSec: number;
+export interface DifficultyProfile {
+  id: DifficultyMode;
+  label: string;
+  summary: string;
+  reactionMinSec: number;
+  reactionMaxSec: number;
+  attackCooldownSec: number;
+  blockChance: number;
+  crouchBlockAccuracy: number;
+  parryChance: number;
+  throwTechChance: number;
+  antiAirChance: number;
+  comboChainChance: number;
+  dashAggression: number;
+  jumpChance: number;
+  superEagerness: number;
 }
 
 export interface MoveSpec {
@@ -126,9 +133,7 @@ export interface FighterActor {
   id: string;
   name: string;
   isPlayer: boolean;
-  charId?: CharacterId;
-  enemyKind?: 'raider' | 'enforcer';
-  weapon?: 'wrench' | 'crowbar';
+  charId: CharacterId;
   x: number;
   airY: number; // 0 = ground, > 0 = height above ground
   vx: number;
@@ -139,25 +144,31 @@ export interface FighterActor {
   maxHp: number;
   guardMeter: number; // 0..100, reaches 0 -> guard break -> dizzy
   dizzyMeter: number; // 0..100, reaches 100 -> dizzy
+  superMeter: number; // 0..100, fills on hits, blocks, parries & taking damage
   state: FighterState;
   stateTimer: number;
   stateDuration: number;
   jumpStage: JumpStage;
   activeMove: FighterMoveId | null;
   moveHitConnected: boolean;
+  moveCancelable: boolean;
   hitFlash: number;
   animTime: number;
   walkCycle: number;
   invulnTimer: number;
   parryWindowTimer: number;
   voidStunTimer: number;
+  voidBuffTimer: number;
+  animeTimer: number;
   aiThinkTimer: number;
   aiBurstCooldown: number;
+  aiJumpCooldown: number;
   comboHitsTaken: number;
   isDead: boolean;
 }
 
 export interface ActiveSuperEffect {
+  owner: FighterSide;
   charId: CharacterId;
   name: string;
   timer: number;
@@ -216,42 +227,39 @@ export interface GroundDecal {
   duration: number;
 }
 
-export interface EnemyHudInfo {
-  id: string;
-  name: string;
-  hp: number;
-  trailingHp: number;
-  maxHp: number;
-  guardMeter: number;
-  dizzyMeter: number;
-  state: FighterState;
-  isDead: boolean;
-}
-
 export interface HudSnapshot {
   gameState: GameState;
-  phase: ChapterPhase;
+  roundPhase: RoundPhase;
+  roundNumber: number;
+  roundWinsNeeded: number;
   selectedCharacter: CharacterId;
-  cutsceneIndex: number;
-  cutsceneBeat: CutsceneBeat | null;
+  opponentCharacter: CharacterId;
+  difficulty: DifficultyMode;
   playerHp: number;
   playerTrailingHp: number;
   playerMaxHp: number;
   playerGuard: number;
   playerDizzy: number;
+  playerSuperMeter: number;
+  playerSuperReady: boolean;
+  playerSuperName: string;
+  playerSuperActiveName: string | null;
   playerState: FighterState;
-  superName: string;
-  superCooldown: number;
-  superMaxCooldown: number;
-  superReady: boolean;
-  superActiveName: string | null;
+  playerWins: number;
+  opponentHp: number;
+  opponentTrailingHp: number;
+  opponentMaxHp: number;
+  opponentGuard: number;
+  opponentDizzy: number;
+  opponentSuperMeter: number;
+  opponentSuperName: string;
+  opponentSuperActiveName: string | null;
+  opponentState: FighterState;
+  opponentWins: number;
   comboCount: number;
   maxCombo: number;
   totalDamageDealt: number;
   lastCallout: string | null;
-  enemies: EnemyHudInfo[];
-  enemiesAlive: number;
-  enemiesTotal: number;
   matchTimerSec: number;
   alertBanner: string | null;
   muted: boolean;

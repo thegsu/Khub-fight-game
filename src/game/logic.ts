@@ -1,4 +1,4 @@
-import { CHARACTERS, FIGHT_MOVES, SUPER_CONSTANTS } from './constants';
+import { CHARACTERS, FIGHT_MOVES, ROUNDS_TO_WIN, SUPER_CONSTANTS } from './constants';
 import type {
   CharacterId,
   FighterActor,
@@ -13,6 +13,10 @@ export function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
+export function gainSuperMeter(current: number, amount: number): number {
+  return clamp(Math.round(current + amount), 0, 100);
+}
+
 export function getScaledMoveTiming(
   move: MoveSpec,
   attackSpeedMult: number,
@@ -23,9 +27,9 @@ export function getScaledMoveTiming(
     attackSpeedMult *
     (voidBoost ? SUPER_CONSTANTS.N_VOID_ATK_SPEED_MULT : 1) *
     (animeBoost ? SUPER_CONSTANTS.M_ANIME_ATK_SPEED_MULT : 1);
-  const startupSec = Math.max(0.035, move.startupSec / speed);
+  const startupSec = Math.max(0.038, move.startupSec / speed);
   const activeSec = Math.max(0.045, move.activeSec / Math.sqrt(speed));
-  const recoverySec = Math.max(0.065, move.recoverySec / speed);
+  const recoverySec = Math.max(0.068, move.recoverySec / speed);
   return {
     startupSec,
     activeSec,
@@ -129,7 +133,7 @@ export function resolveStrike(params: {
   if (canDefend && canBlockAttack(defender.state, move.hitHeight)) {
     const chip = Math.max(1, Math.round(move.chipDamage * attackerDamageMult));
     const nextHp = Math.max(1, defender.hp - chip);
-    const nextGuard = defender.guardMeter - move.guardDamage * (attackerDamageMult > 1.2 ? 1.25 : 1);
+    const nextGuard = defender.guardMeter - move.guardDamage * (attackerDamageMult > 1.15 ? 1.2 : 1);
 
     if (nextGuard <= 0) {
       const brokenDef: FighterActor = {
@@ -138,8 +142,8 @@ export function resolveStrike(params: {
         guardMeter: 0,
         dizzyMeter: 100,
         state: 'dizzy',
-        stateTimer: 2.1,
-        stateDuration: 2.1,
+        stateTimer: 2.0,
+        stateDuration: 2.0,
         vx: attackerFacing * move.pushbackX * 0.9,
         hitFlash: 0.18,
       };
@@ -171,7 +175,7 @@ export function resolveStrike(params: {
   // Clean hit!
   const isCounter = defender.state === 'attack' && !defender.moveHitConnected;
   const scaling = getComboScaling(comboCount);
-  const counterBonus = isCounter ? 1.18 : 1;
+  const counterBonus = isCounter ? 1.16 : 1;
   const finalDamage = Math.max(2, Math.round(rawBase * scaling * counterBonus));
   const nextHp = Math.max(0, defender.hp - finalDamage);
 
@@ -197,7 +201,7 @@ export function resolveStrike(params: {
     };
   }
 
-  // Void stun locks enemy in place while taking massive rapid hits
+  // Void stun locks defender briefly while taking amplified hits
   if (defender.voidStunTimer > 0) {
     const voidDef: FighterActor = {
       ...defender,
@@ -237,7 +241,7 @@ export function resolveStrike(params: {
     nextDuration = 0.7;
   } else if (nextDizzy >= 100) {
     nextState = 'dizzy';
-    nextDuration = 2.0;
+    nextDuration = 1.9;
   } else if (move.isHeavy) {
     nextState = 'hit_heavy';
   } else if (defender.state === 'crouch' || defender.state === 'block_crouch') {
@@ -338,6 +342,21 @@ export function resolveNinjaDashSlash(params: {
     return { outcome: 'whiff', damage: 0, defender, callout: null };
   }
 
+  const canDefend = defender.voidStunTimer <= 0 && defender.state !== 'dizzy' && defender.airY <= 0;
+  if (canDefend && canBlockAttack(defender.state, 'mid')) {
+    const chip = 2;
+    const blockedDef: FighterActor = {
+      ...defender,
+      hp: Math.max(1, defender.hp - chip),
+      guardMeter: clamp(defender.guardMeter - 10, 0, 100),
+      stateTimer: 0.14,
+      stateDuration: 0.14,
+      vx: attackerFacing * 26,
+      hitFlash: 0.06,
+    };
+    return { outcome: 'blocked', damage: chip, defender: blockedDef, callout: 'BLOCKED' };
+  }
+
   const scaling = getComboScaling(comboCount);
   const damage = Math.max(4, Math.round(SUPER_CONSTANTS.M_NINJA_DASH_SLASH_DMG * scaling));
   const nextHp = Math.max(0, defender.hp - damage);
@@ -360,9 +379,9 @@ export function resolveNinjaDashSlash(params: {
     return { outcome: 'hit', damage, defender: koDef, callout: 'K.O.!' };
   }
 
-  const nextDizzy = clamp(defender.dizzyMeter + 12, 0, 100);
+  const nextDizzy = clamp(defender.dizzyMeter + 10, 0, 100);
   const nextState: FighterState = nextDizzy >= 100 ? 'dizzy' : 'hit_light_stand';
-  const nextDuration = nextState === 'dizzy' ? 2.0 : 0.24;
+  const nextDuration = nextState === 'dizzy' ? 1.9 : 0.22;
 
   const hitDef: FighterActor = {
     ...defender,
@@ -371,7 +390,7 @@ export function resolveNinjaDashSlash(params: {
     state: nextState,
     stateTimer: nextDuration,
     stateDuration: nextDuration,
-    vx: attackerFacing * 42,
+    vx: attackerFacing * 36,
     hitFlash: 0.14,
     comboHitsTaken: defender.comboHitsTaken + 1,
   };
@@ -384,34 +403,78 @@ export function resolveNinjaDashSlash(params: {
   };
 }
 
+export function resolveRoundWinner(params: {
+  playerHp: number;
+  playerMaxHp: number;
+  opponentHp: number;
+  opponentMaxHp: number;
+}): 'player' | 'opponent' | 'draw' {
+  const playerPct = params.playerHp / Math.max(1, params.playerMaxHp);
+  const oppPct = params.opponentHp / Math.max(1, params.opponentMaxHp);
+  if (Math.abs(playerPct - oppPct) < 0.0001) return 'draw';
+  return playerPct > oppPct ? 'player' : 'opponent';
+}
+
+export function evaluateMatchAfterRound(params: {
+  playerWins: number;
+  opponentWins: number;
+  roundWinner: 'player' | 'opponent' | 'draw';
+  roundNumber: number;
+}): {
+  playerWins: number;
+  opponentWins: number;
+  matchOutcome: 'victory' | 'defeat' | null;
+  nextRoundNumber: number;
+} {
+  let { playerWins, opponentWins } = params;
+  if (params.roundWinner === 'player') playerWins += 1;
+  else if (params.roundWinner === 'opponent') opponentWins += 1;
+
+  if (playerWins >= ROUNDS_TO_WIN) {
+    return { playerWins, opponentWins, matchOutcome: 'victory', nextRoundNumber: params.roundNumber };
+  }
+  if (opponentWins >= ROUNDS_TO_WIN) {
+    return { playerWins, opponentWins, matchOutcome: 'defeat', nextRoundNumber: params.roundNumber };
+  }
+  return {
+    playerWins,
+    opponentWins,
+    matchOutcome: null,
+    nextRoundNumber: params.roundNumber + 1,
+  };
+}
+
 export function computeSuperSingleHitDamage(charId: CharacterId): number {
   if (charId === 'S') return SUPER_CONSTANTS.S_ULTIMATE_SMASH_DMG;
   if (charId === 'P') return SUPER_CONSTANTS.P_MOON_FIXED_DMG;
   if (charId === 'J') return SUPER_CONSTANTS.J_THUNDER_STRIKES * SUPER_CONSTANTS.J_THUNDER_PER_STRIKE_DMG;
   if (charId === 'M') {
     return Math.round(
-      CHARACTERS.M.damageMult * SUPER_CONSTANTS.M_ANIME_DMG_MULT * 14 * 12 +
-        SUPER_CONSTANTS.M_NINJA_DASH_SLASH_DMG * 3
+      CHARACTERS.M.damageMult * SUPER_CONSTANTS.M_ANIME_DMG_MULT * 14 * 4 +
+        SUPER_CONSTANTS.M_NINJA_DASH_SLASH_DMG * 2
     );
   }
-  // N's Void Domain empowers N's rapid combos rather than a single hit
-  return Math.round(CHARACTERS.N.damageMult * SUPER_CONSTANTS.N_VOID_DMG_MULT * 14 * 12);
+  return Math.round(CHARACTERS.N.damageMult * SUPER_CONSTANTS.N_VOID_DMG_MULT * 14 * 5);
 }
 
 export function calculateFightScore(params: {
   victory: boolean;
   playerHp: number;
   playerMaxHp: number;
+  playerWins: number;
+  opponentWins: number;
   elapsedSeconds: number;
   maxCombo: number;
   totalDamageDealt: number;
 }): number {
   const dmgPts = Math.round(params.totalDamageDealt * 1.4);
   const comboPts = params.maxCombo * 85;
+  const roundPts = params.playerWins * 300;
   if (!params.victory) {
-    return dmgPts + comboPts;
+    return dmgPts + comboPts + roundPts;
   }
-  const hpBonus = Math.round((params.playerHp / Math.max(1, params.playerMaxHp)) * 1200);
-  const timeBonus = Math.max(0, Math.round((95 - params.elapsedSeconds) * 24));
-  return dmgPts + comboPts + hpBonus + timeBonus + 500;
+  const hpBonus = Math.round((params.playerHp / Math.max(1, params.playerMaxHp)) * 1000);
+  const timeBonus = Math.max(0, Math.round((160 - params.elapsedSeconds) * 12));
+  const cleanSweepBonus = params.opponentWins === 0 ? 450 : 0;
+  return dmgPts + comboPts + roundPts + hpBonus + timeBonus + cleanSweepBonus + 500;
 }
