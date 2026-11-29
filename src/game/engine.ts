@@ -799,6 +799,38 @@ export class DetourGameEngine {
       this.spawnBurst(actor.x, ARENA_GROUND_Y - 72, '#c084fc', 24);
       this.spawnDamagePopup(actor.x, ARENA_GROUND_Y - 166, 'AWAKENING!', '#e879f9', true);
       this.spawnGroundDecal(actor.x, 125, 'scorch', 'rgba(168, 85, 247, 0.55)', 2.4);
+    } else if (charId === 'K') {
+      this.activeSuper = {
+        owner,
+        charId: 'K',
+        name: prof.superName,
+        timer: SUPER_CONSTANTS.K_CUTSCENE_DURATION,
+        duration: SUPER_CONSTANTS.K_CUTSCENE_DURATION,
+        moonY: -100,
+        moonImpacted: false,
+        smashFistScale: 1,
+        smashImpacted: false,
+        thunderStrikesDone: 0,
+        brainScale: 0.78,
+        brainPopped: false,
+      };
+      actor.state = 'super_exec';
+      actor.stateTimer = SUPER_CONSTANTS.K_CUTSCENE_DURATION;
+      actor.stateDuration = SUPER_CONSTANTS.K_CUTSCENE_DURATION;
+      actor.invulnTimer = SUPER_CONSTANTS.K_CUTSCENE_DURATION + 0.1;
+      actor.vx = 0;
+      actor.vy = 0;
+      target.activeMove = null;
+      target.vx = 0;
+      if (target.airY <= 0) {
+        target.state = 'look_up';
+        target.stateTimer = SUPER_CONSTANTS.K_CUTSCENE_DURATION * 0.72;
+        target.stateDuration = target.stateTimer;
+      }
+      audio.playSuperBrainCutscene();
+      this.setCallout('BRAIN OVERLOAD!');
+      this.shakeTrauma = 0.25;
+      this.spawnBurst(actor.x, ARENA_GROUND_Y - 110, '#4ade80', 14);
     }
 
     this.emitHud(true);
@@ -894,6 +926,8 @@ export class DetourGameEngine {
     }
     if (this.selectedCharacter === 'M') {
       audio.playManuByeBye(outcome === 'victory');
+    } else if (this.selectedCharacter === 'K') {
+      audio.playPikuVictory(outcome === 'victory');
     } else if (outcome === 'victory') {
       audio.playVictory();
     } else {
@@ -1057,6 +1091,25 @@ export class DetourGameEngine {
     }
 
     // Live round
+    if (this.activeSuper?.charId === 'K') {
+      // Pause match clock & normal combat while focusing on Piku's Brain Overload cutscene
+      const target = this.activeSuper.owner === 'player' ? this.opponent : this.player;
+      const popped = Boolean(this.activeSuper.brainPopped);
+      this.updateActiveSuper(dt);
+      this.updateCommonFighterTimers(this.player, dt);
+      this.updateCommonFighterTimers(this.opponent, dt);
+      if (popped || target.airY > 0) {
+        this.stepActorPhysics(target, dt);
+      }
+      if (!this.activeSuper) {
+        const someoneKo = this.player.isDead || this.opponent.isDead;
+        if (someoneKo) {
+          this.concludeRound(false);
+        }
+      }
+      return;
+    }
+
     this.matchTimerSec = Math.max(0, this.matchTimerSec - dt);
 
     if (this.justPressed.has('Space')) {
@@ -1318,9 +1371,76 @@ export class DetourGameEngine {
           this.spawnDamagePopup(target.x, ARENA_GROUND_Y - 166, `-${dmg}`, '#bef264', true);
         }
       }
+    } else if (fx.charId === 'K') {
+      const progress = clamp(1 - fx.timer / fx.duration, 0, 1);
+      if (!fx.brainPopped) {
+        const riseT = smoothstep(clamp(progress / 0.28, 0, 1));
+        caster.airY = riseT * 124 + Math.sin(progress * 48) * 2.5;
+        caster.vy = 0;
+        caster.vx = 0;
+        const swellNorm = clamp(progress / 0.68, 0, 1);
+        fx.brainScale = 0.78 + Math.pow(swellNorm, 1.45) * 2.75;
+        this.shakeTrauma = Math.max(this.shakeTrauma, 0.14 + swellNorm * 0.56);
+
+        if (Math.random() < dt * (8 + swellNorm * 16)) {
+          this.spawnBurst(
+            caster.x + (Math.random() - 0.5) * 26,
+            ARENA_GROUND_Y - caster.airY - 138,
+            Math.random() < 0.5 ? '#fb7185' : '#4ade80',
+            1
+          );
+        }
+
+        if (progress >= 0.68) {
+          fx.brainPopped = true;
+          this.shakeTrauma = 1.0;
+          this.hitstopTimer = 0.08;
+          audio.playHit('heavy');
+          this.setCallout('KEEP STUDYING, FOOL!');
+          this.spawnBurst(caster.x, ARENA_GROUND_Y - caster.airY - 140, '#4ade80', 24);
+          this.spawnBurst(caster.x, ARENA_GROUND_Y - caster.airY - 140, '#fb7185', 10);
+
+          if (!target.isDead && Math.abs(target.x - caster.x) <= SUPER_CONSTANTS.K_SLIME_RANGE) {
+            const dmg = SUPER_CONSTANTS.K_BRAIN_SLIME_DMG;
+            target.hp = Math.max(0, target.hp - dmg);
+            target.isDead = target.hp <= 0;
+            target.state = target.isDead ? 'ko' : 'launch';
+            target.stateTimer = target.isDead ? 99 : 0.88;
+            target.stateDuration = target.stateTimer;
+            target.vy = 320;
+            target.airY = Math.max(target.airY, 10);
+            target.vx = caster.facing * 230;
+            target.hitFlash = 0.45;
+            target.superMeter = gainSuperMeter(target.superMeter, METER_GAIN.DAMAGE_TAKEN * 2);
+            if (caster.isPlayer) {
+              this.totalDamageDealt += dmg;
+              this.comboCount += 1;
+              this.comboResetTimer = 1.9;
+              this.maxCombo = Math.max(this.maxCombo, this.comboCount);
+            }
+            this.spawnBurst(target.x, ARENA_GROUND_Y - target.airY - 68, '#4ade80', 26);
+            this.spawnBurst(target.x, ARENA_GROUND_Y - target.airY - 68, '#bef264', 14);
+            this.spawnGroundDecal(target.x, 150, 'scorch', 'rgba(74, 222, 128, 0.72)', 3.8);
+            this.spawnDamagePopup(target.x, ARENA_GROUND_Y - 166, `-${dmg}`, '#4ade80', true);
+          }
+        }
+      } else {
+        const descendT = smoothstep(clamp((progress - 0.8) / 0.2, 0, 1));
+        caster.airY = (1 - descendT) * 124;
+        caster.vy = 0;
+        caster.vx = 0;
+        if (Math.random() < dt * 12 && !target.isDead) {
+          this.spawnBurst(target.x + (Math.random() - 0.5) * 28, ARENA_GROUND_Y - target.airY - 68, '#4ade80', 1);
+        }
+      }
     }
 
     if (fx.timer <= 0) {
+      if (fx.charId === 'K') {
+        caster.airY = 0;
+        caster.vy = 0;
+        caster.vx = 0;
+      }
       this.activeSuper = null;
       if (caster.state === 'super_exec') {
         caster.state = 'idle';
@@ -1526,6 +1646,10 @@ export class DetourGameEngine {
         audio.playManuTaunt();
         this.setCallout('COME ON!');
         this.spawnDamagePopup(p.x, ARENA_GROUND_Y - 152, 'COME ON!', animeBoost ? '#e879f9' : prof.accentHex, false);
+      } else if (p.charId === 'K') {
+        audio.playPikuTaunt();
+        this.setCallout('KEEP STUDYING, FOOL!');
+        this.spawnDamagePopup(p.x, ARENA_GROUND_Y - 152, 'KEEP STUDYING, FOOL!', prof.accentHex, false);
       } else {
         audio.playTaunt();
         this.setCallout('TAUNT!');
@@ -2021,7 +2145,7 @@ export class DetourGameEngine {
 
     // 4. Super Activation when meter hits 100%
     if (e.superMeter >= 100 && !this.activeSuper && e.aiThinkTimer <= 0) {
-      const effectiveRange = e.charId === 'P' ? 320 : e.charId === 'M' ? 280 : 175;
+      const effectiveRange = e.charId === 'K' ? 360 : e.charId === 'P' ? 320 : e.charId === 'M' ? 280 : 175;
       if (dist <= effectiveRange && Math.random() < diff.superEagerness) {
         if (this.tryTriggerActorSuper(e, p)) return;
       }
@@ -2243,7 +2367,7 @@ export class DetourGameEngine {
     this.renderFightArena(ctx);
     this.renderParticles(ctx);
 
-    if (!(this.activeSuper && this.activeSuper.charId === 'N')) {
+    if (!(this.activeSuper && (this.activeSuper.charId === 'N' || this.activeSuper.charId === 'K'))) {
       this.renderJungleForeground(ctx);
     }
 

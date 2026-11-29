@@ -129,9 +129,32 @@ export const CHARACTERS: Record<CharacterId, CharacterProfile> = {
     powerRating: 2,
     defenseRating: 2,
   },
+  K: {
+    id: 'K',
+    name: 'Piku',
+    traitTitle: 'Studious Brainiac',
+    traitSummary: 'Skinny 10th-grader with low strike power, steady guard defense, and decent speed.',
+    superName: 'BRAIN OVERLOAD',
+    superSummary:
+      'Pauses the fight, levitates in agony as his brain swells huge, then explodes green slime onto his rival.',
+    accentHex: '#4ade80',
+    jacketHex: '#f8fafc',
+    pantsHex: '#2563eb',
+    hairHex: '#111827',
+    skinHex: '#f5d9c6',
+    maxHp: 325,
+    walkSpeed: 208,
+    dashSpeed: 445,
+    jumpForce: 560,
+    damageMult: 0.7,
+    attackSpeedMult: 1.06,
+    speedRating: 3,
+    powerRating: 2,
+    defenseRating: 4,
+  },
 };
 
-export const CHARACTER_ORDER: CharacterId[] = ['J', 'N', 'P', 'S', 'M'];
+export const CHARACTER_ORDER: CharacterId[] = ['J', 'N', 'P', 'S', 'M', 'K'];
 
 export const DIFFICULTY_ORDER: DifficultyMode[] = ['easy', 'moderate', 'hard'];
 
@@ -505,6 +528,9 @@ export const SUPER_CONSTANTS = {
   M_NINJA_DASH_SLASH_DMG: 11,
   M_NINJA_DASH_SLASH_INTERVAL: 0.09,
   M_NINJA_DASH_SLASH_RANGE: 112,
+  K_BRAIN_SLIME_DMG: 80,
+  K_CUTSCENE_DURATION: 2.45,
+  K_SLIME_RANGE: 440,
 };
 
 export const METER_GAIN = {

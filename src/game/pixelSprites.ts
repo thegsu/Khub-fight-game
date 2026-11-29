@@ -303,6 +303,8 @@ export function drawActorSpotlight(
       ? animeAura
         ? '192, 132, 252'
         : '250, 204, 21'
+      : actor.charId === 'K'
+      ? '74, 222, 128'
       : '56, 189, 248'
     : '248, 113, 113';
 
@@ -1094,6 +1096,92 @@ function drawGiantSmashFist(
   ctx.restore();
 }
 
+function drawSwellingPixelBrain(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  scale: number,
+  time: number
+): void {
+  const s = Math.max(0.75, scale);
+  const pulse = 1 + Math.sin(time * 28) * 0.06;
+  const eff = s * pulse;
+
+  ctx.save();
+  ctx.translate(Math.round(cx), Math.round(cy));
+  ctx.scale(eff, eff);
+
+  // Outer toxic psychic glow behind the agonizingly swelling brain
+  const glow = ctx.createRadialGradient(0, -6, 6, 0, -6, 36);
+  glow.addColorStop(0, 'rgba(74, 222, 128, 0.52)');
+  glow.addColorStop(0.55, 'rgba(244, 63, 94, 0.34)');
+  glow.addColorStop(1, 'rgba(74, 222, 128, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(0, -6, 36, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Chunky pixel-art brain silhouette (#090b10 border)
+  px(ctx, -18, -20, 36, 22, '#090b10');
+  px(ctx, -14, -24, 28, 28, '#090b10');
+  px(ctx, -20, -16, 40, 14, '#090b10');
+
+  // Coral/pink brain lobes
+  px(ctx, -16, -18, 32, 18, '#fb7185');
+  px(ctx, -12, -22, 24, 24, '#fb7185');
+  px(ctx, -18, -14, 36, 10, '#f43f5e');
+  px(ctx, -12, -20, 11, 10, '#fda4af');
+  px(ctx, 2, -20, 10, 10, '#fda4af');
+  px(ctx, -10, -18, 6, 4, '#ffe4e6');
+  px(ctx, 4, -18, 6, 4, '#ffe4e6');
+
+  // Deep brain sulci creases & central fissure
+  px(ctx, -1, -22, 2, 22, '#9f1239');
+  px(ctx, -13, -14, 9, 2, '#9f1239');
+  px(ctx, 4, -14, 9, 2, '#9f1239');
+  px(ctx, -15, -8, 10, 2, '#9f1239');
+  px(ctx, 5, -8, 10, 2, '#9f1239');
+  px(ctx, -8, -4, 6, 2, '#9f1239');
+  px(ctx, 3, -4, 6, 2, '#9f1239');
+
+  // Throbbing green slime pressure veins building inside the skull
+  const veinFlash = Math.sin(time * 36) > 0;
+  const veinCol = veinFlash ? '#bef264' : '#4ade80';
+  px(ctx, -14, -12, 4, 2, veinCol);
+  px(ctx, -10, -10, 2, 5, veinCol);
+  px(ctx, 10, -12, 4, 2, veinCol);
+  px(ctx, 8, -10, 2, 5, veinCol);
+  px(ctx, -2, -16, 4, 6, '#dcfce7');
+
+  // Pain stress bolts radiating outward
+  const boltOff = (Math.floor(time * 20) % 2) * 2;
+  px(ctx, -25 - boltOff, -24, 5, 2, '#fef08a');
+  px(ctx, -23 - boltOff, -27, 2, 5, '#fef08a');
+  px(ctx, 20 + boltOff, -24, 5, 2, '#fef08a');
+  px(ctx, 21 + boltOff, -27, 2, 5, '#fef08a');
+
+  ctx.restore();
+}
+
+function drawSlimeSplatOnActor(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  screenY: number,
+  heightScale: number,
+  time: number
+): void {
+  ctx.save();
+  for (let i = 0; i < 6; i++) {
+    const sx = x + Math.sin(i * 2.1 + 0.4) * 18 * heightScale;
+    const drip = ((time * 42 + i * 7) % 16) * heightScale;
+    const sy = screenY - (112 - i * 16) * heightScale + drip;
+    px(ctx, sx - 4, sy - 3, 8, 6, '#15803d');
+    px(ctx, sx - 3, sy - 2, 6, 4, i % 2 === 0 ? '#4ade80' : '#84cc16');
+    px(ctx, sx - 1, sy + 2, 2, 5, '#bbf7d0');
+  }
+  ctx.restore();
+}
+
 export function drawFighterSprite(
   ctx: CanvasRenderingContext2D,
   actor: FighterActor,
@@ -1360,9 +1448,38 @@ export function drawFighterSprite(
     ctx.restore();
   }
 
+  // Piku's Brain Overload: rising levitation aura, agony tremor & giant swelling pixel brain
+  const isPikuCutscene = actor.charId === 'K' && ownsSuper && superFx?.charId === 'K';
+  const pikuTremorX =
+    isPikuCutscene && !superFx?.brainPopped
+      ? Math.sin(time * 72) * Math.min(4.5, (superFx?.brainScale ?? 1) * 1.15)
+      : 0;
+  const drawX = actor.x + pikuTremorX;
+
+  if (isPikuCutscene) {
+    ctx.save();
+    const kPulse = 1 + Math.sin(time * 20) * 0.1;
+    const kGlow = ctx.createRadialGradient(drawX, screenY - 82 * heightScale, 10, drawX, screenY - 82 * heightScale, 76 * heightScale);
+    kGlow.addColorStop(0, superFx?.brainPopped ? 'rgba(74, 222, 128, 0.52)' : 'rgba(244, 63, 94, 0.32)');
+    kGlow.addColorStop(0.55, 'rgba(74, 222, 128, 0.24)');
+    kGlow.addColorStop(1, 'rgba(74, 222, 128, 0)');
+    ctx.fillStyle = kGlow;
+    ctx.beginPath();
+    ctx.ellipse(Math.round(drawX), Math.round(screenY - 76 * heightScale), 50 * kPulse * heightScale, 78 * kPulse * heightScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Levitation psychic rings beneath Piku's feet
+    ctx.strokeStyle = 'rgba(74, 222, 128, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(Math.round(drawX), Math.round(screenY - 6 * heightScale), 34 * kPulse * heightScale, 8 * heightScale, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Main pixel fighter frame
   const alpha = actor.invulnTimer > 0 && actor.state !== 'parry' ? 0.76 : 1;
-  drawSheetFrame(ctx, sheetKey, frame, actor.x, screenY, targetH, {
+  drawSheetFrame(ctx, sheetKey, frame, drawX, screenY, targetH, {
     cols: FIGHT_SHEET_COLS,
     facing: actor.facing,
     hitFlash: actor.hitFlash > 0,
@@ -1371,7 +1488,7 @@ export function drawFighterSprite(
 
   // Crimson/purple samurai eye-glint flare when Manu transforms
   if (isManuAnime && actor.hitFlash <= 0) {
-    const eyeX = actor.x + actor.facing * 8 * heightScale;
+    const eyeX = drawX + actor.facing * 8 * heightScale;
     const eyeY = screenY - 122 * heightScale;
     const glint = 0.55 + 0.45 * Math.sin(time * 14);
     ctx.save();
@@ -1383,7 +1500,27 @@ export function drawFighterSprite(
 
   // Smartabya's Massive Growing Fist overlay during ULTIMATE SMASH
   if (ownsSuper && superFx?.charId === 'S' && superFx.smashFistScale > 1.05) {
-    drawGiantSmashFist(ctx, actor.x, screenY, actor.facing, superFx.smashFistScale * heightScale, time);
+    drawGiantSmashFist(ctx, drawX, screenY, actor.facing, superFx.smashFistScale * heightScale, time);
+  }
+
+  // Piku's Swelling Giant Brain (before explosion) or Slime Fountain Burst (right after head blows up)
+  if (isPikuCutscene) {
+    const headY = screenY - 140 * heightScale;
+    if (!superFx?.brainPopped) {
+      drawSwellingPixelBrain(ctx, drawX, headY, (superFx?.brainScale ?? 0.9) * heightScale, time);
+    } else {
+      // Head blown open: green toxic slime gushing from cranium before reform
+      for (let g = 0; g < 6; g++) {
+        const gx = drawX + Math.sin(time * 22 + g * 1.4) * 14 * heightScale;
+        const gy = headY - ((time * 90 + g * 11) % 34) * heightScale;
+        px(ctx, gx - 3, gy - 3, 6, 6, g % 2 === 0 ? '#4ade80' : '#bef264');
+      }
+    }
+  }
+
+  // Dripping green slime residue on opponent hit by Piku's Brain Overload
+  if (!ownsSuper && superFx?.charId === 'K' && superFx.brainPopped && !actor.isDead && actor.hitFlash > 0) {
+    drawSlimeSplatOnActor(ctx, drawX, screenY, heightScale, time);
   }
 
   // Guard Shield Visual
@@ -1835,6 +1972,119 @@ export function renderSuperWorldFx(
       const sx = (i * 83 + Math.floor(time * 74)) % VIRTUAL_WIDTH;
       const sy = 76 + ((i * 59) % 340) + Math.sin(time * 5 + i) * 9;
       px(ctx, sx, sy, 3, 3, i % 3 === 0 ? 'rgba(250, 204, 21, 0.62)' : 'rgba(232, 121, 249, 0.72)');
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  if (superFx.charId === 'K') {
+    // Piku - BRAIN OVERLOAD: Pause & focus cutscene -> levitate, brain swells in pain -> head blows up & spits green slime onto enemy
+    ctx.save();
+    const headX = player.x;
+    const headY = groundY - player.airY - 140;
+
+    // Dramatic dark cutscene spotlight centered on Piku
+    const focusBg = ctx.createRadialGradient(headX, headY, 26, VIRTUAL_WIDTH / 2, VIRTUAL_HEIGHT / 2, VIRTUAL_WIDTH * 0.68);
+    focusBg.addColorStop(0, 'rgba(20, 83, 45, 0.16)');
+    focusBg.addColorStop(0.5, 'rgba(6, 18, 14, 0.62)');
+    focusBg.addColorStop(1, 'rgba(2, 6, 12, 0.82)');
+    ctx.fillStyle = focusBg;
+    ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+
+    // Bright vertical focus spotlight beam on Piku during cutscene
+    const focusBeam = ctx.createLinearGradient(headX, 0, headX, groundY + 12);
+    focusBeam.addColorStop(0, 'rgba(74, 222, 128, 0.3)');
+    focusBeam.addColorStop(1, 'rgba(74, 222, 128, 0.06)');
+    ctx.fillStyle = focusBeam;
+    ctx.beginPath();
+    ctx.moveTo(headX - 36, 0);
+    ctx.lineTo(headX + 36, 0);
+    ctx.lineTo(headX + 86, groundY + 12);
+    ctx.lineTo(headX - 86, groundY + 12);
+    ctx.closePath();
+    ctx.fill();
+
+    // Top & bottom cinema letterbox bars framing the cutscene focus
+    px(ctx, 0, 0, VIRTUAL_WIDTH, 38, '#04060a');
+    px(ctx, 0, 38, VIRTUAL_WIDTH, 2, 'rgba(74, 222, 128, 0.65)');
+    px(ctx, 0, VIRTUAL_HEIGHT - 38, VIRTUAL_WIDTH, 38, '#04060a');
+    px(ctx, 0, VIRTUAL_HEIGHT - 40, VIRTUAL_WIDTH, 2, 'rgba(74, 222, 128, 0.65)');
+
+    if (!superFx.brainPopped) {
+      // Rising cranial pain rings & psychic sparks spiraling toward Piku's swelling head
+      const chargeNorm = Math.min(1, progress / 0.68);
+      for (let i = 0; i < 12; i++) {
+        const ang = time * (5 + chargeNorm * 6) + (i * Math.PI * 2) / 12;
+        const rad = 110 * (1 - chargeNorm * 0.48) + Math.sin(time * 12 + i) * 10;
+        const sx = headX + Math.cos(ang) * rad;
+        const sy = headY + Math.sin(ang) * rad * 0.65;
+        px(ctx, sx - 2, sy - 2, 4, 4, i % 2 === 0 ? '#4ade80' : '#fb7185');
+      }
+
+      ctx.strokeStyle = `rgba(251, 113, 133, ${(0.38 + chargeNorm * 0.5).toFixed(2)})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(Math.round(headX), Math.round(headY - 8), 32 + chargeNorm * 42 + Math.sin(time * 28) * 4, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      // Head blown up! Explosive shockwave + arcing streams & globs of green slimy substance hitting enemy
+      const post = Math.max(0, Math.min(1, (progress - 0.68) / 0.32));
+      const fade = Math.max(0, 1 - post * 0.72);
+
+      // Explosion flash + expanding toxic emerald shockwave ring at Piku's head
+      if (post < 0.35) {
+        const burstFade = 1 - post / 0.35;
+        ctx.fillStyle = `rgba(187, 247, 208, ${(burstFade * 0.42).toFixed(2)})`;
+        ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+      }
+
+      const ringR = 24 + post * 185;
+      ctx.strokeStyle = `rgba(190, 242, 100, ${(0.92 * fade).toFixed(2)})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(Math.round(headX), Math.round(headY), ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      drawPixelCircle(ctx, headX, headY, Math.max(8, 44 * (1 - post * 0.75)), `rgba(74, 222, 128, ${(0.65 * fade).toFixed(2)})`);
+
+      for (const e of enemies) {
+        if (e.isDead && post > 0.85) continue;
+        const tx = e.x;
+        const ty = groundY - e.airY - 76;
+
+        // Multi-strand arcing green slime streams spitting from Piku's head onto the enemy
+        for (let strand = 0; strand < 5; strand++) {
+          const arcLift = 44 + strand * 18;
+          ctx.strokeStyle = strand % 2 === 0 ? `rgba(74, 222, 128, ${fade.toFixed(2)})` : `rgba(163, 230, 53, ${fade.toFixed(2)})`;
+          ctx.lineWidth = 7 - strand;
+          ctx.beginPath();
+          ctx.moveTo(headX, headY);
+          const ctrlX = (headX + tx) * 0.5 + (strand - 2) * 22;
+          const ctrlY = Math.min(headY, ty) - arcLift;
+          const endT = Math.min(1, post * 3.4);
+          const curX = (1 - endT) * (1 - endT) * headX + 2 * (1 - endT) * endT * ctrlX + endT * endT * tx;
+          const curY = (1 - endT) * (1 - endT) * headY + 2 * (1 - endT) * endT * ctrlY + endT * endT * ty;
+          ctx.quadraticCurveTo(ctrlX, ctrlY, curX, curY);
+          ctx.stroke();
+
+          // Chunky flying slime globs along each stream
+          for (let g = 1; g <= 4; g++) {
+            const gt = Math.max(0, Math.min(1, endT - g * 0.14));
+            const gx = (1 - gt) * (1 - gt) * headX + 2 * (1 - gt) * gt * ctrlX + gt * gt * tx;
+            const gy = (1 - gt) * (1 - gt) * headY + 2 * (1 - gt) * gt * ctrlY + gt * gt * ty;
+            px(ctx, gx - 5, gy - 5, 10, 10, '#15803d');
+            px(ctx, gx - 4, gy - 4, 8, 8, g % 2 === 0 ? '#4ade80' : '#bef264');
+          }
+        }
+
+        // Splash puddle & toxic droplets bursting off the target
+        if (post > 0.18) {
+          drawPixelCircle(ctx, tx, ty, 24 + Math.sin(post * Math.PI) * 18, `rgba(74, 222, 128, ${(0.55 * fade).toFixed(2)})`);
+          px(ctx, tx - 48, groundY - 4, 96, 8, `rgba(34, 197, 94, ${(0.78 * fade).toFixed(2)})`);
+          px(ctx, tx - 32, groundY - 6, 64, 4, `rgba(190, 242, 100, ${(0.85 * fade).toFixed(2)})`);
+        }
+      }
     }
 
     ctx.restore();
@@ -2336,6 +2586,16 @@ const SOFT_FIGHTER_THEMES: Record<CharacterId, SoftBackdropTheme> = {
     haloRgb: '250, 204, 21',
     moteColor: 'rgba(254, 240, 138, 0.52)',
     horizonLine: 'rgba(250, 204, 21, 0.28)',
+  },
+  K: {
+    skyTop: '#0d1926',
+    skyMid: '#152b3b',
+    skyHorizon: '#1d3c4d',
+    floorTop: '#152938',
+    floorBottom: '#0a141d',
+    haloRgb: '74, 222, 128',
+    moteColor: 'rgba(187, 247, 208, 0.52)',
+    horizonLine: 'rgba(74, 222, 128, 0.28)',
   },
 };
 

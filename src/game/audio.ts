@@ -299,6 +299,49 @@ class RetroAudioEngine {
     }
   }
 
+  public playPikuTaunt(): void {
+    this.playTone(440, 0.07, 'square', 0.065, 587.33);
+    setTimeout(() => this.playTone(659.25, 0.1, 'square', 0.065), 80);
+    this.speakLine('Keep studying, fool!', 1.12, 1.02);
+  }
+
+  public playPikuVictory(victory: boolean): void {
+    if (victory) {
+      this.playVictory();
+      setTimeout(() => this.speakLine('Keep studying, fool!', 1.1, 1.0), 190);
+    } else {
+      this.playDefeat();
+    }
+  }
+
+  public playSuperBrainCutscene(): void {
+    // Rising cranial pressure & dramatic painful heartbeat throbs
+    this.playTone(92, 1.55, 'sawtooth', 0.095, 420);
+    this.playTone(185, 1.45, 'triangle', 0.07, 680);
+    const throbs = [
+      { delay: 240, freq: 110 },
+      { delay: 600, freq: 138 },
+      { delay: 940, freq: 175 },
+      { delay: 1240, freq: 220 },
+      { delay: 1470, freq: 280 },
+    ];
+    throbs.forEach((t, idx) => {
+      setTimeout(() => {
+        this.playTone(t.freq, 0.16, 'sine', 0.11 + idx * 0.01, t.freq * 0.45);
+        this.playTone(t.freq * 2.1, 0.11, 'square', 0.055, t.freq * 1.4);
+      }, t.delay);
+    });
+
+    // Head blow-up & wet green slime blast at ~1.64s
+    setTimeout(() => {
+      this.playTone(210, 0.28, 'sawtooth', 0.16, 36);
+      this.playTone(540, 0.22, 'square', 0.11, 92);
+      setTimeout(() => this.playTone(310, 0.18, 'triangle', 0.1, 120), 65);
+      setTimeout(() => this.playTone(460, 0.16, 'sine', 0.09, 190), 140);
+      setTimeout(() => this.speakLine('Keep studying, fool!', 1.1, 1.02), 180);
+    }, 1640);
+  }
+
   public playAlert(): void {
     this.playTone(620, 0.09, 'square', 0.07);
     setTimeout(() => this.playTone(480, 0.11, 'square', 0.07), 95);

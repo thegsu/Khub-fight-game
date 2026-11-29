@@ -4,16 +4,19 @@ export type SpriteKey =
   | 'char_P'
   | 'char_S'
   | 'char_M'
+  | 'char_K'
   | 'sheet_J'
   | 'sheet_N'
   | 'sheet_P'
   | 'sheet_S'
   | 'sheet_M'
+  | 'sheet_K'
   | 'fight_J'
   | 'fight_N'
   | 'fight_P'
   | 'fight_S'
   | 'fight_M'
+  | 'fight_K'
   | 'fight_M_anime'
   | 'scooter_red'
   | 'scooter_red_drive'
@@ -34,16 +37,19 @@ const SPRITE_PATHS: Record<SpriteKey, string> = {
   char_P: '/assets/sprites/char_P.png',
   char_S: '/assets/sprites/char_S.png',
   char_M: '/assets/sprites/char_M.png',
+  char_K: '/assets/sprites/char_K.png',
   sheet_J: '/assets/sprites/sheet_J.png',
   sheet_N: '/assets/sprites/sheet_N.png',
   sheet_P: '/assets/sprites/sheet_P.png',
   sheet_S: '/assets/sprites/sheet_S.png',
   sheet_M: '/assets/sprites/sheet_M.png',
+  sheet_K: '/assets/sprites/fight_K.png',
   fight_J: '/assets/sprites/fight_J.png',
   fight_N: '/assets/sprites/fight_N.png',
   fight_P: '/assets/sprites/fight_P.png',
   fight_S: '/assets/sprites/fight_S.png',
   fight_M: '/assets/sprites/fight_M.png',
+  fight_K: '/assets/sprites/fight_K.png',
   fight_M_anime: '/assets/sprites/fight_M_anime.png',
   scooter_red: '/assets/sprites/scooter_red.png',
   scooter_red_drive: '/assets/sprites/scooter_red_drive.png',
@@ -65,11 +71,13 @@ const CORE_PRELOAD_KEYS: readonly SpriteKey[] = [
   'char_P',
   'char_S',
   'char_M',
+  'char_K',
   'fight_J',
   'fight_N',
   'fight_P',
   'fight_S',
   'fight_M',
+  'fight_K',
   'fight_M_anime',
   'jungle_canopy',
   'jungle_ferns',

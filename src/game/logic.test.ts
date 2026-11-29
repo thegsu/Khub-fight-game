@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CHARACTER_ORDER,
   CHARACTERS,
   DIFFICULTY_PROFILES,
   FIGHT_MOVES,
@@ -308,4 +309,43 @@ test('calculateFightScore rewards victory, round wins, health, and combos', () =
     totalDamageDealt: 410,
   });
   assert.ok(winScore > loseScore);
+});
+
+test('Piku (K) joins the playable roster with low attack, high defense, decent speed, and Brain Overload super', () => {
+  assert.equal(CHARACTER_ORDER.includes('K'), true);
+  const { K, S, M } = CHARACTERS;
+  assert.equal(K.name, 'Piku');
+  assert.equal(K.superName, 'BRAIN OVERLOAD');
+
+  // Low attack damage, good defense, decent speed
+  assert.equal(K.damageMult, 0.7);
+  assert.equal(K.powerRating, 2);
+  assert.equal(K.maxHp, 325);
+  assert.equal(K.defenseRating, 4);
+  assert.equal(K.speedRating, 3);
+  assert.ok(K.walkSpeed > S.walkSpeed && K.walkSpeed < M.walkSpeed);
+
+  // Piku takes reduced guard meter drain when blocking
+  const pikuGuard = makeActor({ charId: 'K', name: 'Piku', state: 'block_stand', guardMeter: 100 });
+  const nikitaGuard = makeActor({ charId: 'N', name: 'Nikita', state: 'block_stand', guardMeter: 100 });
+  const pikuBlocked = resolveStrike({
+    attackerDamageMult: 1,
+    attackerFacing: 1,
+    moveId: 'hp',
+    defender: pikuGuard,
+  });
+  const nikitaBlocked = resolveStrike({
+    attackerDamageMult: 1,
+    attackerFacing: 1,
+    moveId: 'hp',
+    defender: nikitaGuard,
+  });
+  assert.equal(pikuBlocked.outcome, 'blocked');
+  assert.ok(pikuBlocked.defender.guardMeter > nikitaBlocked.defender.guardMeter);
+
+  // Brain Overload super damage matches balanced constant
+  assert.equal(computeSuperSingleHitDamage('K'), SUPER_CONSTANTS.K_BRAIN_SLIME_DMG);
+  assert.equal(SUPER_CONSTANTS.K_BRAIN_SLIME_DMG, 80);
+  assert.ok(computeSuperSingleHitDamage('S') > computeSuperSingleHitDamage('K'));
+  assert.ok(computeSuperSingleHitDamage('K') > computeSuperSingleHitDamage('P'));
 });
