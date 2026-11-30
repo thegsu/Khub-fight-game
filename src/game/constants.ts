@@ -138,9 +138,9 @@ export const CHARACTERS: Record<CharacterId, CharacterProfile> = {
     superSummary:
       'Pauses the fight, levitates in agony as his brain swells huge, then explodes green slime onto his rival.',
     accentHex: '#4ade80',
-    jacketHex: '#f8fafc',
-    pantsHex: '#2563eb',
-    hairHex: '#111827',
+    jacketHex: '#449448',
+    pantsHex: '#375a8a',
+    hairHex: '#1c202b',
     skinHex: '#f5d9c6',
     maxHp: 325,
     walkSpeed: 208,
@@ -152,9 +152,33 @@ export const CHARACTERS: Record<CharacterId, CharacterProfile> = {
     powerRating: 2,
     defenseRating: 4,
   },
+  L: {
+    id: 'L',
+    name: 'Pinku',
+    traitTitle: 'Gold-Digger Lover',
+    traitSummary:
+      '26-year-old heavy hitter—top normal strike damage, lowest HP & guard, and slowest footwork.',
+    superName: 'LADKIBAAZ CALL',
+    superSummary:
+      'Zooms in to make a quick phone call, summoning 10 girls from both sides to swarm and beat the rival.',
+    accentHex: '#ef4444',
+    jacketHex: '#dc2626',
+    pantsHex: '#18181b',
+    hairHex: '#181b24',
+    skinHex: '#f2cfb8',
+    maxHp: 245,
+    walkSpeed: 164,
+    dashSpeed: 345,
+    jumpForce: 500,
+    damageMult: 1.32,
+    attackSpeedMult: 0.88,
+    speedRating: 1,
+    powerRating: 5,
+    defenseRating: 1,
+  },
 };
 
-export const CHARACTER_ORDER: CharacterId[] = ['J', 'N', 'P', 'S', 'M', 'K'];
+export const CHARACTER_ORDER: CharacterId[] = ['J', 'N', 'P', 'S', 'M', 'K', 'L'];
 
 export const DIFFICULTY_ORDER: DifficultyMode[] = ['easy', 'moderate', 'hard'];
 
@@ -531,6 +555,10 @@ export const SUPER_CONSTANTS = {
   K_BRAIN_SLIME_DMG: 80,
   K_CUTSCENE_DURATION: 2.45,
   K_SLIME_RANGE: 440,
+  L_SWARM_TOTAL_DMG: 82,
+  L_CUTSCENE_DURATION: 2.75,
+  L_SWARM_RANGE: 480,
+  L_SWARM_HITS: 10,
 };
 
 export const METER_GAIN = {

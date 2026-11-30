@@ -129,7 +129,7 @@ export default function App() {
     const charParam = params.get('char');
     const oppParam = params.get('opp');
     const diffParam = params.get('diff');
-    const validChars: CharacterId[] = ['J', 'N', 'P', 'S', 'M', 'K'];
+    const validChars: CharacterId[] = ['J', 'N', 'P', 'S', 'M', 'K', 'L'];
     const validDiffs: DifficultyMode[] = ['easy', 'moderate', 'hard'];
 
     const initialChar: CharacterId = validChars.includes(charParam as CharacterId)

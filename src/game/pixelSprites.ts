@@ -305,6 +305,8 @@ export function drawActorSpotlight(
         : '250, 204, 21'
       : actor.charId === 'K'
       ? '74, 222, 128'
+      : actor.charId === 'L'
+      ? '239, 68, 68'
       : '56, 189, 248'
     : '248, 113, 113';
 
@@ -1523,6 +1525,45 @@ export function drawFighterSprite(
     drawSlimeSplatOnActor(ctx, drawX, screenY, heightScale, time);
   }
 
+  // Pinku's LADKIBAAZ CALL: glowing smartphone held to ear with animated call rings during Phase 1
+  const isPinkuCutscene = actor.charId === 'L' && ownsSuper && superFx?.charId === 'L';
+  if (isPinkuCutscene && superFx) {
+    const kProg = Math.max(0, Math.min(1, 1 - superFx.timer / superFx.duration));
+    if (kProg < 0.43) {
+      const f = actor.facing;
+      const phoneX = Math.round(drawX + f * 15 * heightScale);
+      const phoneY = Math.round(screenY - 114 * heightScale);
+      ctx.save();
+      // Raised forearm reaching up from chest/shoulder to hold phone beside ear
+      const armStartX = Math.round(drawX + f * 6 * heightScale);
+      const armStartY = Math.round(screenY - 94 * heightScale);
+      px(ctx, armStartX - 2, armStartY - 12, 8, 14, '#090b10');
+      px(ctx, armStartX - 1, armStartY - 11, 6, 12, '#dc2626');
+      px(ctx, phoneX - f * 3 - 3, phoneY + 2, 7, 10, '#090b10');
+      px(ctx, phoneX - f * 3 - 2, phoneY + 3, 5, 8, '#e8be9e');
+      // Smartphone casing + glowing screen
+      px(ctx, phoneX - 4, phoneY - 8, 8, 16, '#090b10');
+      px(ctx, phoneX - 3, phoneY - 6, 6, 12, '#1e293b');
+      px(ctx, phoneX - 2, phoneY - 5, 4, 9, Math.sin(time * 24) > 0 ? '#38bdf8' : '#f472b6');
+      // Animated wireless call signal arcs
+      for (let w = 0; w < 3; w++) {
+        const pulse = ((time * 4 + w * 0.33) % 1);
+        ctx.strokeStyle = `rgba(250, 204, 21, ${(1 - pulse * 0.75).toFixed(2)})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(
+          Math.round(phoneX + f * 5),
+          Math.round(phoneY - 5),
+          (7 + w * 6 + pulse * 4) * heightScale,
+          f > 0 ? -0.75 : Math.PI - 0.75,
+          f > 0 ? 0.75 : Math.PI + 0.75
+        );
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
   // Guard Shield Visual
   if (actor.state === 'block_stand' || actor.state === 'block_crouch') {
     const sy = actor.state === 'block_crouch' ? screenY - 98 : screenY - 138;
@@ -2088,6 +2129,196 @@ export function renderSuperWorldFx(
     }
 
     ctx.restore();
+    return;
+  }
+
+  if (superFx.charId === 'L') {
+    // Pinku - LADKIBAAZ CALL: Phase 1 phone-call focus + Phase 2 10-girl two-sided swarm beatdown
+    ctx.save();
+    const aliveEnemies = enemies.filter((e) => !e.isDead);
+    const target = aliveEnemies[0] ?? enemies[0];
+    const tx = target ? target.x : player.x + player.facing * 200;
+    const ty = target ? groundY - target.airY : groundY;
+
+    // Dramatic crimson-gold spotlight backdrop
+    const focusBg = ctx.createRadialGradient(
+      progress < 0.38 ? player.x : tx,
+      groundY - 88,
+      28,
+      VIRTUAL_WIDTH / 2,
+      VIRTUAL_HEIGHT / 2,
+      VIRTUAL_WIDTH * 0.72
+    );
+    focusBg.addColorStop(0, 'rgba(127, 29, 29, 0.16)');
+    focusBg.addColorStop(0.55, 'rgba(28, 10, 18, 0.56)');
+    focusBg.addColorStop(1, 'rgba(6, 4, 10, 0.78)');
+    ctx.fillStyle = focusBg;
+    ctx.fillRect(-320, -160, VIRTUAL_WIDTH + 640, VIRTUAL_HEIGHT + 320);
+
+    if (progress < 0.42) {
+      // Phase 1: Focus spotlight beam on Pinku dialing his phone
+      const beam = ctx.createLinearGradient(player.x, 0, player.x, groundY + 12);
+      beam.addColorStop(0, 'rgba(239, 68, 68, 0.32)');
+      beam.addColorStop(1, 'rgba(250, 204, 21, 0.08)');
+      ctx.fillStyle = beam;
+      ctx.beginPath();
+      ctx.moveTo(player.x - 30, -80);
+      ctx.lineTo(player.x + 30, -80);
+      ctx.lineTo(player.x + 76, groundY + 14);
+      ctx.lineTo(player.x - 76, groundY + 14);
+      ctx.closePath();
+      ctx.fill();
+
+      // Comic phone-call bubble above Pinku
+      const bx = Math.round(player.x + player.facing * 28);
+      const by = Math.round(groundY - 196);
+      const bubbleText = progress < 0.18 ? 'RING... RING!' : 'LADKIBAAZ!';
+      px(ctx, bx - 54, by - 16, 108, 28, '#090b10');
+      px(ctx, bx - 52, by - 14, 104, 24, '#fef2f2');
+      px(ctx, bx - 8, by + 10, 10, 6, '#090b10');
+      px(ctx, bx - 6, by + 10, 6, 4, '#fef2f2');
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = 'bold 11px Silkscreen, monospace';
+      ctx.fillStyle = progress < 0.18 ? '#dc2626' : '#991b1b';
+      ctx.fillText(bubbleText, bx, by - 2);
+    } else {
+      // Phase 2 & 3: 10 distinct pixel-art girls swarm in from BOTH left & right sides to beat the opponent!
+      const swarmT = Math.max(0, Math.min(1, (progress - 0.38) / 0.54));
+      const exitT = Math.max(0, Math.min(1, (progress - 0.92) / 0.08));
+
+      const girlPalettes = [
+        { hair: '#1e1b2e', top: '#ec4899', skirt: '#1f2937', skin: '#f5cbb0' },
+        { hair: '#451a03', top: '#f43f5e', skirt: '#312e81', skin: '#e8b38b' },
+        { hair: '#fbbf24', top: '#a855f7', skirt: '#18181b', skin: '#f7d6be' },
+        { hair: '#0f172a', top: '#fb7185', skirt: '#334155', skin: '#c88b68' },
+        { hair: '#7c2d12', top: '#f59e0b', skirt: '#1e293b', skin: '#f0c4a4' },
+        { hair: '#3b0764', top: '#ef4444', skirt: '#0f172a', skin: '#f6d2b8' },
+        { hair: '#1c1917', top: '#d946ef', skirt: '#1e1b4b', skin: '#d89b76' },
+        { hair: '#92400e', top: '#38bdf8', skirt: '#1f2937', skin: '#f3ccb0' },
+        { hair: '#111827', top: '#fb923c', skirt: '#27272a', skin: '#8d5336' },
+        { hair: '#581c87', top: '#f472b6', skirt: '#18181b', skin: '#f5d0b5' },
+      ];
+
+      // Cartoon beatdown dust clouds swirling around opponent
+      if (swarmT > 0.16 && exitT < 0.7) {
+        for (let c = 0; c < 6; c++) {
+          const ang = time * 8 + c * 1.05;
+          const cx = tx + Math.cos(ang) * (24 + (c % 3) * 14);
+          const cy = ty - 38 + Math.sin(ang * 1.3) * 26;
+          const r = 14 + Math.sin(time * 18 + c) * 5;
+          drawPixelCircle(ctx, cx, cy, r, c % 2 === 0 ? 'rgba(254, 240, 138, 0.42)' : 'rgba(244, 114, 182, 0.34)');
+        }
+        // Floating cartoon heart & star slap bursts
+        for (let s = 0; s < 5; s++) {
+          const sx = tx + Math.sin(time * 15 + s * 1.7) * 54;
+          const sy = ty - 68 - Math.abs(Math.cos(time * 11 + s)) * 46;
+          px(ctx, sx - 4, sy - 4, 8, 8, '#090b10');
+          px(ctx, sx - 3, sy - 3, 6, 6, s % 2 === 0 ? '#f43f5e' : '#facc15');
+        }
+      }
+
+      // Draw all 10 girls (5 from left, 5 from right)
+      for (let i = 0; i < 10; i++) {
+        const pal = girlPalettes[i];
+        const fromLeft = i % 2 === 0;
+        const sideDir = fromLeft ? 1 : -1;
+        const slot = Math.floor(i / 2); // 0..4 per side
+        const stagger = slot * 0.035;
+        const rushNorm = Math.max(0, Math.min(1, (swarmT - stagger) / 0.24));
+        const startX = fromLeft ? -48 - slot * 36 : VIRTUAL_WIDTH + 48 + slot * 36;
+        const orbitOffset = (slot - 2) * 16 + Math.sin(time * 18 + i * 1.9) * 18;
+        const targetPos = tx - sideDir * (28 + (slot % 3) * 14) + orbitOffset;
+        const exitPos = fromLeft ? -90 - slot * 28 : VIRTUAL_WIDTH + 90 + slot * 28;
+
+        const gx =
+          exitT > 0
+            ? targetPos + (exitPos - targetPos) * exitT
+            : startX + (targetPos - startX) * (1 - Math.pow(1 - rushNorm, 2));
+        const bounceY = Math.abs(Math.sin(time * 16 + i * 1.3)) * (rushNorm >= 1 ? 14 : 7);
+        const gy = groundY - bounceY + (slot % 2) * 5;
+        const f = exitT > 0 ? -sideDir : sideDir;
+
+        // Ground shadow under each girl
+        px(ctx, gx - 14, groundY + 1, 28, 5, 'rgba(9, 11, 16, 0.45)');
+
+        // Proportional pixel-art girl fighter (~112px tall) with tapered silhouette, animated ponytail, & handbag/slap strikes
+        const ox = Math.round(gx);
+        const oy = Math.round(gy);
+        const legSwing = Math.round(Math.sin(time * 22 + i) * 7);
+        const hairWave = Math.round(Math.sin(time * 18 + i * 1.4) * 3);
+
+        // Back leg + sneaker
+        px(ctx, ox - 6 - legSwing, oy - 36, 6, 30, '#090b10');
+        px(ctx, ox - 5 - legSwing, oy - 35, 4, 28, pal.skin);
+        px(ctx, ox - 7 - legSwing, oy - 8, 9, 8, '#090b10');
+        px(ctx, ox - 6 - legSwing, oy - 7, 7, 5, '#ec4899');
+        px(ctx, ox - 6 - legSwing, oy - 3, 7, 2, '#f8fafc');
+
+        // Front leg + sneaker
+        px(ctx, ox + 1 + legSwing, oy - 36, 6, 30, '#090b10');
+        px(ctx, ox + 2 + legSwing, oy - 35, 4, 28, pal.skin);
+        px(ctx, ox + legSwing, oy - 8, 9, 8, '#090b10');
+        px(ctx, ox + 1 + legSwing, oy - 7, 7, 5, '#ec4899');
+        px(ctx, ox + 1 + legSwing, oy - 3, 7, 2, '#f8fafc');
+
+        // A-line skirt with crisp step flare
+        px(ctx, ox - 9, oy - 52, 18, 6, '#090b10');
+        px(ctx, ox - 11, oy - 46, 22, 12, '#090b10');
+        px(ctx, ox - 8, oy - 50, 16, 5, pal.skirt);
+        px(ctx, ox - 10, oy - 45, 20, 9, pal.skirt);
+
+        // Tapered torso / stylish top
+        px(ctx, ox - 9, oy - 76, 18, 26, '#090b10');
+        px(ctx, ox - 7, oy - 74, 14, 22, pal.top);
+        // Subtle collar highlight
+        px(ctx, ox - 4, oy - 74, 8, 3, '#f8fafc');
+
+        // Neck
+        px(ctx, ox - 3, oy - 82, 6, 8, '#090b10');
+        px(ctx, ox - 2, oy - 81, 4, 7, pal.skin);
+
+        // Rounded pixel-art head + chin taper
+        px(ctx, ox - 8, oy - 104, 16, 20, '#090b10');
+        px(ctx, ox - 6, oy - 84, 12, 4, '#090b10');
+        px(ctx, ox - 7, oy - 101, 14, 16, pal.skin);
+        px(ctx, ox - 5, oy - 85, 10, 3, pal.skin);
+
+        // Layered hair crown, bangs, and trailing ponytail
+        px(ctx, ox - 8, oy - 107, 16, 7, '#090b10');
+        px(ctx, ox - 7, oy - 106, 14, 6, pal.hair);
+        px(ctx, ox - 6, oy - 108, 12, 3, pal.hair);
+        // Bangs & side lock
+        px(ctx, ox + f * 2 - 4, oy - 101, 8, 4, pal.hair);
+        px(ctx, ox - f * 7 - 2, oy - 101, 5, 13, pal.hair);
+        // Flowing animated ponytail trailing behind
+        px(ctx, ox - f * 11 - 2, oy - 103 + hairWave, 6, 18, '#090b10');
+        px(ctx, ox - f * 10 - 2, oy - 102 + hairWave, 4, 16, pal.hair);
+        px(ctx, ox - f * 13 - 2, oy - 90 + hairWave, 5, 12, pal.hair);
+
+        // Expressive eyes (white sclera + dark pupil)
+        const eyeBaseX = ox + f * 2;
+        px(ctx, eyeBaseX - 2, oy - 95, 4, 3, '#f8fafc');
+        px(ctx, eyeBaseX + (f > 0 ? 0 : -1), oy - 95, 2, 3, '#090b10');
+        px(ctx, eyeBaseX + f * 3 - 1, oy - 95, 3, 3, '#f8fafc');
+        px(ctx, eyeBaseX + f * 3, oy - 95, 2, 3, '#090b10');
+
+        // Swinging slap arm + designer handbag hitting target!
+        const armExtend = rushNorm >= 0.85 ? Math.round(Math.sin(time * 26 + i * 2.1) * 11) : 0;
+        const armReach = Math.max(0, armExtend);
+        const handX = ox + f * (10 + armReach);
+        px(ctx, Math.min(ox, handX) - 2, oy - 71, Math.abs(handX - ox) + 6, 6, '#090b10');
+        px(ctx, Math.min(ox, handX) - 1, oy - 70, Math.abs(handX - ox) + 4, 4, pal.skin);
+        if (i % 2 === 0) {
+          // Swinging designer handbag
+          px(ctx, handX + f * 3 - 5, oy - 65, 10, 10, '#090b10');
+          px(ctx, handX + f * 3 - 4, oy - 64, 8, 8, '#facc15');
+          px(ctx, handX + f * 3 - 2, oy - 62, 4, 2, '#92400e');
+        }
+      }
+    }
+
+    ctx.restore();
   }
 }
 
@@ -2596,6 +2827,16 @@ const SOFT_FIGHTER_THEMES: Record<CharacterId, SoftBackdropTheme> = {
     haloRgb: '74, 222, 128',
     moteColor: 'rgba(187, 247, 208, 0.52)',
     horizonLine: 'rgba(74, 222, 128, 0.28)',
+  },
+  L: {
+    skyTop: '#1f0d12',
+    skyMid: '#36151c',
+    skyHorizon: '#4f1e26',
+    floorTop: '#33141a',
+    floorBottom: '#16090c',
+    haloRgb: '239, 68, 68',
+    moteColor: 'rgba(254, 202, 202, 0.52)',
+    horizonLine: 'rgba(248, 113, 113, 0.28)',
   },
 };
 

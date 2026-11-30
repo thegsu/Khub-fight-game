@@ -342,6 +342,47 @@ class RetroAudioEngine {
     }, 1640);
   }
 
+  public playPinkuTaunt(): void {
+    this.playTone(392, 0.08, 'triangle', 0.075, 523.25);
+    setTimeout(() => this.playTone(587.33, 0.11, 'triangle', 0.075), 85);
+    this.speakLine('Ladkibaaz!', 0.92, 1.02);
+  }
+
+  public playPinkuVictory(victory: boolean): void {
+    if (victory) {
+      this.playVictory();
+      setTimeout(() => this.speakLine('Ladkibaaz!', 0.9, 1.0), 190);
+    } else {
+      this.playDefeat();
+    }
+  }
+
+  public playSuperLadkibaazCall(): void {
+    // Quick phone keypad DTMF dial beeps + classic ringback chime
+    const dtmf = [697, 770, 852, 941];
+    dtmf.forEach((freq, idx) => {
+      setTimeout(() => {
+        this.playTone(freq, 0.07, 'sine', 0.07);
+        this.playTone(freq * 1.75, 0.07, 'sine', 0.045);
+      }, idx * 85);
+    });
+    setTimeout(() => {
+      this.playTone(440, 0.24, 'sine', 0.075);
+      this.playTone(480, 0.24, 'sine', 0.06);
+    }, 420);
+    setTimeout(() => this.speakLine('Ladkibaaz!', 0.9, 1.04), 520);
+
+    // 10 rapid cartoon slap/smack hits during the 10-girl swarm phase (~1.12s - 2.45s)
+    for (let i = 0; i < 10; i++) {
+      const delayMs = 1120 + i * 138;
+      setTimeout(() => {
+        const pitch = 240 + (i % 4) * 55;
+        this.playTone(pitch, 0.08, 'sawtooth', 0.09, 82);
+        this.playTone(pitch * 2.2, 0.055, 'square', 0.055, 160);
+      }, delayMs);
+    }
+  }
+
   public playAlert(): void {
     this.playTone(620, 0.09, 'square', 0.07);
     setTimeout(() => this.playTone(480, 0.11, 'square', 0.07), 95);

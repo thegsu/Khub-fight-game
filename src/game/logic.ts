@@ -133,7 +133,7 @@ export function resolveStrike(params: {
   if (canDefend && canBlockAttack(defender.state, move.hitHeight)) {
     const chip = Math.max(1, Math.round(move.chipDamage * attackerDamageMult));
     const nextHp = Math.max(1, defender.hp - chip);
-    const guardDefMult = defender.charId === 'K' ? 0.75 : 1;
+    const guardDefMult = defender.charId === 'K' ? 0.75 : defender.charId === 'L' ? 1.2 : 1;
     const nextGuard =
       defender.guardMeter - move.guardDamage * (attackerDamageMult > 1.15 ? 1.2 : 1) * guardDefMult;
 
@@ -448,6 +448,7 @@ export function evaluateMatchAfterRound(params: {
 
 export function computeSuperSingleHitDamage(charId: CharacterId): number {
   if (charId === 'S') return SUPER_CONSTANTS.S_ULTIMATE_SMASH_DMG;
+  if (charId === 'L') return SUPER_CONSTANTS.L_SWARM_TOTAL_DMG;
   if (charId === 'K') return SUPER_CONSTANTS.K_BRAIN_SLIME_DMG;
   if (charId === 'P') return SUPER_CONSTANTS.P_MOON_FIXED_DMG;
   if (charId === 'J') return SUPER_CONSTANTS.J_THUNDER_STRIKES * SUPER_CONSTANTS.J_THUNDER_PER_STRIKE_DMG;

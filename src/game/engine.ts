@@ -831,6 +831,37 @@ export class DetourGameEngine {
       this.setCallout('BRAIN OVERLOAD!');
       this.shakeTrauma = 0.25;
       this.spawnBurst(actor.x, ARENA_GROUND_Y - 110, '#4ade80', 14);
+    } else if (charId === 'L') {
+      this.activeSuper = {
+        owner,
+        charId: 'L',
+        name: prof.superName,
+        timer: SUPER_CONSTANTS.L_CUTSCENE_DURATION,
+        duration: SUPER_CONSTANTS.L_CUTSCENE_DURATION,
+        moonY: -100,
+        moonImpacted: false,
+        smashFistScale: 1,
+        smashImpacted: false,
+        thunderStrikesDone: 0,
+        swarmHitsDone: 0,
+      };
+      actor.state = 'super_exec';
+      actor.stateTimer = SUPER_CONSTANTS.L_CUTSCENE_DURATION;
+      actor.stateDuration = SUPER_CONSTANTS.L_CUTSCENE_DURATION;
+      actor.invulnTimer = SUPER_CONSTANTS.L_CUTSCENE_DURATION + 0.1;
+      actor.vx = 0;
+      actor.vy = 0;
+      target.activeMove = null;
+      target.vx = 0;
+      if (target.airY <= 0) {
+        target.state = 'hit_light_stand';
+        target.stateTimer = SUPER_CONSTANTS.L_CUTSCENE_DURATION;
+        target.stateDuration = SUPER_CONSTANTS.L_CUTSCENE_DURATION;
+      }
+      audio.playSuperLadkibaazCall();
+      this.setCallout('LADKIBAAZ CALL!');
+      this.shakeTrauma = 0.22;
+      this.spawnBurst(actor.x, ARENA_GROUND_Y - 115, '#facc15', 10);
     }
 
     this.emitHud(true);
@@ -928,6 +959,8 @@ export class DetourGameEngine {
       audio.playManuByeBye(outcome === 'victory');
     } else if (this.selectedCharacter === 'K') {
       audio.playPikuVictory(outcome === 'victory');
+    } else if (this.selectedCharacter === 'L') {
+      audio.playPinkuVictory(outcome === 'victory');
     } else if (outcome === 'victory') {
       audio.playVictory();
     } else {
@@ -1091,14 +1124,17 @@ export class DetourGameEngine {
     }
 
     // Live round
-    if (this.activeSuper?.charId === 'K') {
-      // Pause match clock & normal combat while focusing on Piku's Brain Overload cutscene
+    if (this.activeSuper?.charId === 'K' || this.activeSuper?.charId === 'L') {
+      // Pause match clock & normal combat while playing Piku or Pinku's Super cutscene
+      const isK = this.activeSuper.charId === 'K';
       const target = this.activeSuper.owner === 'player' ? this.opponent : this.player;
-      const popped = Boolean(this.activeSuper.brainPopped);
+      const postImpact = isK
+        ? Boolean(this.activeSuper.brainPopped)
+        : (this.activeSuper.swarmHitsDone ?? 0) >= SUPER_CONSTANTS.L_SWARM_HITS;
       this.updateActiveSuper(dt);
       this.updateCommonFighterTimers(this.player, dt);
       this.updateCommonFighterTimers(this.opponent, dt);
-      if (popped || target.airY > 0) {
+      if (postImpact || target.airY > 0) {
         this.stepActorPhysics(target, dt);
       }
       if (!this.activeSuper) {
@@ -1433,10 +1469,91 @@ export class DetourGameEngine {
           this.spawnBurst(target.x + (Math.random() - 0.5) * 28, ARENA_GROUND_Y - target.airY - 68, '#4ade80', 1);
         }
       }
+    } else if (fx.charId === 'L') {
+      const progress = clamp(1 - fx.timer / fx.duration, 0, 1);
+      caster.vx = 0;
+      caster.vy = 0;
+
+      if (progress >= 0.4 && progress <= 0.92) {
+        const swarmNorm = clamp((progress - 0.4) / 0.48, 0, 1);
+        const expectedHits = Math.min(
+          SUPER_CONSTANTS.L_SWARM_HITS,
+          Math.floor(swarmNorm * SUPER_CONSTANTS.L_SWARM_HITS) + 1
+        );
+        while ((fx.swarmHitsDone ?? 0) < expectedHits) {
+          const hitIdx = (fx.swarmHitsDone ?? 0) + 1;
+          fx.swarmHitsDone = hitIdx;
+
+          if (!target.isDead && Math.abs(target.x - caster.x) <= SUPER_CONSTANTS.L_SWARM_RANGE) {
+            const hitDmg = hitIdx === SUPER_CONSTANTS.L_SWARM_HITS ? 10 : 8;
+            target.hp = Math.max(0, target.hp - hitDmg);
+            target.isDead = target.hp <= 0;
+            target.hitFlash = hitIdx === SUPER_CONSTANTS.L_SWARM_HITS ? 0.34 : 0.14;
+            target.superMeter = gainSuperMeter(target.superMeter, 2);
+
+            if (caster.isPlayer) {
+              this.totalDamageDealt += hitDmg;
+              this.comboCount += 1;
+              this.comboResetTimer = 1.8;
+              this.maxCombo = Math.max(this.maxCombo, this.comboCount);
+            }
+
+            if (hitIdx === 1) {
+              this.setCallout('LADKIBAAZ!');
+            }
+
+            if (target.isDead) {
+              target.state = 'ko';
+              target.stateTimer = 99;
+              target.stateDuration = 99;
+              target.vy = 320;
+              target.airY = Math.max(target.airY, 10);
+              target.vx = caster.facing * 230;
+            } else if (hitIdx === SUPER_CONSTANTS.L_SWARM_HITS) {
+              target.state = 'launch';
+              target.stateTimer = 0.78;
+              target.stateDuration = 0.78;
+              target.vy = 310;
+              target.airY = Math.max(target.airY, 10);
+              target.vx = caster.facing * 195;
+            } else {
+              target.state = hitIdx % 2 === 0 ? 'hit_heavy' : 'hit_light_stand';
+              target.stateTimer = 0.24;
+              target.stateDuration = 0.24;
+              target.x = clamp(target.x + (hitIdx % 2 === 0 ? 4 : -4), ARENA_LEFT_BOUND, ARENA_RIGHT_BOUND);
+            }
+
+            this.shakeTrauma = Math.min(1, this.shakeTrauma + (hitIdx === SUPER_CONSTANTS.L_SWARM_HITS ? 0.55 : 0.24));
+            this.spawnBurst(
+              target.x + (Math.random() - 0.5) * 32,
+              ARENA_GROUND_Y - target.airY - 68,
+              hitIdx % 2 === 0 ? '#f43f5e' : '#facc15',
+              11
+            );
+            this.slashEffects.push({
+              x: target.x + (Math.random() - 0.5) * 28,
+              y: ARENA_GROUND_Y - target.airY - 68 + (Math.random() - 0.5) * 26,
+              facing: hitIdx % 2 === 0 ? 1 : -1,
+              kind: hitIdx === SUPER_CONSTANTS.L_SWARM_HITS ? 'heavy_punch' : 'punch',
+              color: hitIdx % 2 === 0 ? '#fb7185' : '#fef08a',
+              timer: 0.22,
+              duration: 0.22,
+              scale: hitIdx === SUPER_CONSTANTS.L_SWARM_HITS ? 1.45 : 1.0,
+            });
+            this.spawnDamagePopup(
+              target.x + ((hitIdx % 3) - 1) * 20,
+              ARENA_GROUND_Y - target.airY - 142 - (hitIdx % 2) * 18,
+              hitIdx === SUPER_CONSTANTS.L_SWARM_HITS ? `-${hitDmg} K.O. SMACK!` : `-${hitDmg}`,
+              hitIdx % 2 === 0 ? '#fb7185' : '#fef08a',
+              hitIdx === SUPER_CONSTANTS.L_SWARM_HITS
+            );
+          }
+        }
+      }
     }
 
     if (fx.timer <= 0) {
-      if (fx.charId === 'K') {
+      if (fx.charId === 'K' || fx.charId === 'L') {
         caster.airY = 0;
         caster.vy = 0;
         caster.vx = 0;
@@ -1650,6 +1767,10 @@ export class DetourGameEngine {
         audio.playPikuTaunt();
         this.setCallout('KEEP STUDYING, FOOL!');
         this.spawnDamagePopup(p.x, ARENA_GROUND_Y - 152, 'KEEP STUDYING, FOOL!', prof.accentHex, false);
+      } else if (p.charId === 'L') {
+        audio.playPinkuTaunt();
+        this.setCallout('LADKIBAAZ!');
+        this.spawnDamagePopup(p.x, ARENA_GROUND_Y - 152, 'LADKIBAAZ!', prof.accentHex, false);
       } else {
         audio.playTaunt();
         this.setCallout('TAUNT!');
@@ -2145,7 +2266,8 @@ export class DetourGameEngine {
 
     // 4. Super Activation when meter hits 100%
     if (e.superMeter >= 100 && !this.activeSuper && e.aiThinkTimer <= 0) {
-      const effectiveRange = e.charId === 'K' ? 360 : e.charId === 'P' ? 320 : e.charId === 'M' ? 280 : 175;
+      const effectiveRange =
+        e.charId === 'L' ? 420 : e.charId === 'K' ? 360 : e.charId === 'P' ? 320 : e.charId === 'M' ? 280 : 175;
       if (dist <= effectiveRange && Math.random() < diff.superEagerness) {
         if (this.tryTriggerActorSuper(e, p)) return;
       }
@@ -2360,6 +2482,25 @@ export class DetourGameEngine {
       return;
     }
 
+    // Smooth zoom focus onto Pinku during Phase 1 of LADKIBAAZ CALL, then pull out for 10-girl swarm
+    let pinkuZoomActive = false;
+    if (this.activeSuper?.charId === 'L') {
+      const caster = this.activeSuper.owner === 'player' ? this.player : this.opponent;
+      const lProg = clamp(1 - this.activeSuper.timer / this.activeSuper.duration, 0, 1);
+      const zoomIn = smoothstep(clamp(lProg / 0.14, 0, 1));
+      const zoomOut = 1 - smoothstep(clamp((lProg - 0.34) / 0.1, 0, 1));
+      const zoom = 1 + 0.54 * zoomIn * zoomOut;
+      if (zoom > 1.005) {
+        pinkuZoomActive = true;
+        ctx.save();
+        const focusX = clamp(caster.x, 190, VIRTUAL_WIDTH - 190);
+        const focusY = ARENA_GROUND_Y - 96;
+        ctx.translate(VIRTUAL_WIDTH / 2, VIRTUAL_HEIGHT / 2);
+        ctx.scale(zoom, zoom);
+        ctx.translate(-focusX, -focusY);
+      }
+    }
+
     // Clean Jungle Highway 1v1 fighting stage
     this.renderJungleBackdrop(ctx);
     this.renderJungleRoad(ctx);
@@ -2367,7 +2508,28 @@ export class DetourGameEngine {
     this.renderFightArena(ctx);
     this.renderParticles(ctx);
 
-    if (!(this.activeSuper && (this.activeSuper.charId === 'N' || this.activeSuper.charId === 'K'))) {
+    if (pinkuZoomActive) {
+      ctx.restore();
+    }
+
+    // Screen-space cinema letterbox bars during Pinku's LADKIBAAZ CALL
+    if (this.activeSuper?.charId === 'L') {
+      ctx.save();
+      ctx.fillStyle = '#04060a';
+      ctx.fillRect(0, 0, VIRTUAL_WIDTH, 38);
+      ctx.fillRect(0, VIRTUAL_HEIGHT - 38, VIRTUAL_WIDTH, 38);
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.75)';
+      ctx.fillRect(0, 38, VIRTUAL_WIDTH, 2);
+      ctx.fillRect(0, VIRTUAL_HEIGHT - 40, VIRTUAL_WIDTH, 2);
+      ctx.restore();
+    }
+
+    if (
+      !(
+        this.activeSuper &&
+        (this.activeSuper.charId === 'N' || this.activeSuper.charId === 'K' || this.activeSuper.charId === 'L')
+      )
+    ) {
       this.renderJungleForeground(ctx);
     }
 

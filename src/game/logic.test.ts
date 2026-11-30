@@ -349,3 +349,43 @@ test('Piku (K) joins the playable roster with low attack, high defense, decent s
   assert.ok(computeSuperSingleHitDamage('S') > computeSuperSingleHitDamage('K'));
   assert.ok(computeSuperSingleHitDamage('K') > computeSuperSingleHitDamage('P'));
 });
+
+test('Pinku (L) joins the playable roster as an extreme glass cannon with LADKIBAAZ CALL super', () => {
+  assert.equal(CHARACTER_ORDER.includes('L'), true);
+  const { L, S, M } = CHARACTERS;
+  assert.equal(L.name, 'Pinku');
+  assert.equal(L.superName, 'LADKIBAAZ CALL');
+
+  // Extreme glass cannon: highest base damage, lowest maxHp, slowest speed
+  assert.equal(L.powerRating, 5);
+  assert.equal(L.defenseRating, 1);
+  assert.equal(L.speedRating, 1);
+  assert.ok(L.damageMult > S.damageMult);
+  assert.ok(L.maxHp < M.maxHp);
+  assert.ok(L.walkSpeed < S.walkSpeed);
+
+  // Pinku takes 1.2x guard meter drain when blocking
+  const pinkuGuard = makeActor({ charId: 'L', name: 'Pinku', state: 'block_stand', guardMeter: 100 });
+  const nikitaGuard = makeActor({ charId: 'N', name: 'Nikita', state: 'block_stand', guardMeter: 100 });
+  const pinkuBlocked = resolveStrike({
+    attackerDamageMult: 1,
+    attackerFacing: 1,
+    moveId: 'hp',
+    defender: pinkuGuard,
+  });
+  const nikitaBlocked = resolveStrike({
+    attackerDamageMult: 1,
+    attackerFacing: 1,
+    moveId: 'hp',
+    defender: nikitaGuard,
+  });
+  assert.equal(pinkuBlocked.outcome, 'blocked');
+  assert.ok(pinkuBlocked.defender.guardMeter < nikitaBlocked.defender.guardMeter);
+
+  // LADKIBAAZ CALL super damage totals 82 (balanced below Smartabya's 92 ceiling)
+  assert.equal(computeSuperSingleHitDamage('L'), SUPER_CONSTANTS.L_SWARM_TOTAL_DMG);
+  assert.equal(SUPER_CONSTANTS.L_SWARM_TOTAL_DMG, 82);
+  assert.ok(computeSuperSingleHitDamage('S') > computeSuperSingleHitDamage('L'));
+  assert.ok(computeSuperSingleHitDamage('L') > computeSuperSingleHitDamage('P'));
+});
+

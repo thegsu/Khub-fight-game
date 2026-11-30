@@ -1,4 +1,4 @@
-export type CharacterId = 'J' | 'N' | 'P' | 'S' | 'M' | 'K';
+export type CharacterId = 'J' | 'N' | 'P' | 'S' | 'M' | 'K' | 'L';
 
 export type DifficultyMode = 'easy' | 'moderate' | 'hard';
 
@@ -182,6 +182,7 @@ export interface ActiveSuperEffect {
   ninjaSlashCount?: number;
   brainScale?: number;
   brainPopped?: boolean;
+  swarmHitsDone?: number;
 }
 
 export interface MoveSlashFx {
